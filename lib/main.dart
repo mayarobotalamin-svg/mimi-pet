@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const MimiApp());
 
@@ -19,7 +20,7 @@ class MimiApp extends StatelessWidget {
       );
 }
 
-enum Face { normal, happy, sleeping, sad, hungry, curious }
+enum Face { normal, happy, sleeping, sad, hungry, curious, annoyed, angry, shy }
 
 enum Lang { en, bn, fil }
 
@@ -37,11 +38,13 @@ const Map<Lang, Map<String, String>> strings = {
     'goodnight': 'Good night... 💤',
     'wake': 'I woke up! ☀️',
     'yum': 'Yum yum! 🍓',
-    'playMsg': 'Yay! Let\'s play more! 🎾',
+    'playMsg': "Yay! Let's play more! 🎾",
     'curious': 'Hm? What is it? 👀',
-    'hunger': '🍓 Hunger',
-    'energy': '⚡ Energy',
-    'joy': '💖 Joy',
+    'annoyed': 'Hmph... stop poking me 😒',
+    'angry': "I'm ANGRY! 😠💢",
+    'shy': "Hehe... you're making me blush 😳",
+    'sadMsg': "I'm feeling sad... 🥺",
+    'hungryMsg': "I'm hungry... 🍽️",
     'feed': '🍓 Feed',
     'play': '🎾 Play',
     'sleep': '🌙 Sleep',
@@ -58,9 +61,11 @@ const Map<Lang, Map<String, String>> strings = {
     'yum': 'ইয়াম ইয়াম! 🍓',
     'playMsg': 'ইয়াহুউ! আরও খেলি! 🎾',
     'curious': 'উঁ? কী হলো? 👀',
-    'hunger': '🍓 পেট',
-    'energy': '⚡ শক্তি',
-    'joy': '💖 আনন্দ',
+    'annoyed': 'উফ্‌, বিরক্ত করো না তো! 😒',
+    'angry': 'আমি রেগে গেছি! 😠💢',
+    'shy': 'ইশ্‌, লজ্জা লাগছে... 😳',
+    'sadMsg': 'আমার মন খারাপ... 🥺',
+    'hungryMsg': 'আমার খিদে পেয়েছে... 🍽️',
     'feed': '🍓 খাওয়াও',
     'play': '🎾 খেলো',
     'sleep': '🌙 ঘুমাও',
@@ -77,9 +82,11 @@ const Map<Lang, Map<String, String>> strings = {
     'yum': 'Yum yum! Sarap! 🍓',
     'playMsg': 'Yehey! Laro pa tayo! 🎾',
     'curious': 'Hmm? Ano yun? 👀',
-    'hunger': '🍓 Gutom',
-    'energy': '⚡ Lakas',
-    'joy': '💖 Saya',
+    'annoyed': 'Hmp... tigilan mo na ako 😒',
+    'angry': 'Galit na ako! 😠💢',
+    'shy': 'Hihi... nahihiya ako 😳',
+    'sadMsg': 'Malungkot ako... 🥺',
+    'hungryMsg': 'Gutom na ako... 🍽️',
     'feed': '🍓 Pakainin',
     'play': '🎾 Laro',
     'sleep': '🌙 Tulog',
@@ -95,13 +102,16 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
+class _HomePageState extends State<HomePage>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   Lang lang = Lang.en;
   double fullness = 70, energy = 80, joy = 70;
   bool sleeping = false;
   Face? temp;
   String msgKey = 'hi';
-  Timer? tick, tempTimer;
+  int pokes = 0;
+  SharedPreferences? prefs;
+  Timer? tick, tempTimer, pokeTimer;
   late final AnimationController idle =
       AnimationController(vsync: this, duration: const Duration(seconds: 2))
         ..repeat();
@@ -113,16 +123,68 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
     tick = Timer.periodic(const Duration(seconds: 2), (_) => _decay());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     tick?.cancel();
     tempTimer?.cancel();
+    pokeTimer?.cancel();
     idle.dispose();
     jump.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _save();
+  }
+
+  // ---------- SAVE / LOAD ----------
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    prefs = p;
+    if (!mounted) return;
+    setState(() {
+      fullness = p.getDouble('fullness') ?? 70;
+      energy = p.getDouble('energy') ?? 80;
+      joy = p.getDouble('joy') ?? 70;
+      sleeping = p.getBool('sleeping') ?? false;
+      final li = p.getInt('lang') ?? 0;
+      lang = Lang.values[li.clamp(0, Lang.values.length - 1)];
+
+      // অ্যাপ বন্ধ থাকার সময়টা ধীরে হিসাব করা হয়
+      final last = p.getInt('last');
+      if (last != null) {
+        final mins =
+            (DateTime.now().millisecondsSinceEpoch - last) / 60000.0;
+        if (mins > 0) {
+          fullness = _c(fullness - min(mins * 0.5, 50));
+          if (sleeping) {
+            energy = _c(energy + min(mins * 2, 100));
+            if (energy >= 100) sleeping = false;
+          } else {
+            energy = _c(energy - min(mins * 0.3, 40));
+            joy = _c(joy - min(mins * 0.4, 50));
+          }
+        }
+      }
+    });
+  }
+
+  void _save() {
+    final p = prefs;
+    if (p == null) return;
+    p.setDouble('fullness', fullness);
+    p.setDouble('energy', energy);
+    p.setDouble('joy', joy);
+    p.setBool('sleeping', sleeping);
+    p.setInt('lang', lang.index);
+    p.setInt('last', DateTime.now().millisecondsSinceEpoch);
   }
 
   double _c(double v) => v.clamp(0, 100).toDouble();
@@ -141,6 +203,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         joy = _c(joy - 0.8);
       }
     });
+    _save();
   }
 
   void _show(Face f, String key, {int ms = 1500}) {
@@ -156,11 +219,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     if (sleeping) return setState(() => msgKey = 'sleepingNow');
     setState(() {
       fullness = _c(fullness + 25);
-      energy = _c(energy + 15); // খাওয়ালে শক্তি বাড়ে
+      energy = _c(energy + 15);
       joy = _c(joy + 5);
       _show(Face.happy, 'yum');
     });
     jump.forward(from: 0);
+    _save();
   }
 
   void play() {
@@ -173,6 +237,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       _show(Face.happy, 'playMsg');
     });
     jump.forward(from: 0);
+    _save();
   }
 
   void toggleSleep() {
@@ -181,11 +246,39 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       temp = null;
       msgKey = sleeping ? 'goodnight' : 'wake';
     });
+    _save();
   }
 
+  // ট্যাপ: কৌতূহল -> বিরক্ত -> রাগ (তাড়াতাড়ি বারবার ট্যাপ করলে)
   void poke() {
     if (sleeping) return;
-    setState(() => _show(Face.curious, 'curious', ms: 1200));
+    pokes++;
+    pokeTimer?.cancel();
+    pokeTimer = Timer(const Duration(seconds: 3), () => pokes = 0);
+    setState(() {
+      if (pokes >= 7) {
+        joy = _c(joy - 3);
+        _show(Face.angry, 'angry', ms: 2500);
+      } else if (pokes >= 4) {
+        _show(Face.annoyed, 'annoyed', ms: 2000);
+      } else if (fullness < 25) {
+        _show(Face.hungry, 'hungryMsg', ms: 1500);
+      } else if (energy < 20 || joy < 25) {
+        _show(Face.sad, 'sadMsg', ms: 1500);
+      } else {
+        _show(Face.curious, 'curious', ms: 1200);
+      }
+    });
+  }
+
+  // দীর্ঘক্ষণ চেপে ধরে আদর করলে লজ্জা পায়
+  void pet() {
+    if (sleeping) return;
+    setState(() {
+      joy = _c(joy + 3);
+      _show(Face.shy, 'shy', ms: 2500);
+    });
+    _save();
   }
 
   void openSettings() {
@@ -211,6 +304,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                     if (v == null) return;
                     setState(() => lang = v);
                     setSheet(() {});
+                    _save();
                   },
                   child: Column(
                     children: [
@@ -239,16 +333,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     return Face.normal;
   }
 
-  Widget bar(String label, double v, Color color) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(children: [
-          SizedBox(width: 100, child: Text(label)),
-          Expanded(
+  // ছোট্ট স্ট্যাট বার
+  Widget mini(String icon, double v, Color color) => Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(icon, style: const TextStyle(fontSize: 11)),
+          const SizedBox(width: 4),
+          SizedBox(
+            width: 44,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                   value: v / 100,
-                  minHeight: 12,
+                  minHeight: 4,
                   color: color,
                   backgroundColor: Colors.white),
             ),
@@ -285,28 +382,42 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               child: Text(t(msgKey), style: const TextStyle(fontSize: 16)),
             ),
             Expanded(
-              child: GestureDetector(
-                onTap: poke,
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([idle, jump]),
-                  builder: (_, __) {
-                    final bob = sleeping
-                        ? sin(idle.value * 2 * pi) * 2
-                        : sin(idle.value * 2 * pi) * 6;
-                    final hop = -sin(pi * jump.value) * 60;
-                    return Transform.translate(
-                      offset: Offset(0, bob + hop),
-                      child: CustomPaint(
-                          size: const Size(double.infinity, double.infinity),
-                          painter: MimiPainter(face)),
-                    );
-                  },
+              child: Stack(children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    onTap: poke,
+                    onLongPress: pet,
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge([idle, jump]),
+                      builder: (_, __) {
+                        final bob = sleeping
+                            ? sin(idle.value * 2 * pi) * 2
+                            : sin(idle.value * 2 * pi) * 6;
+                        final hop = -sin(pi * jump.value) * 60;
+                        return Transform.translate(
+                          offset: Offset(0, bob + hop),
+                          child: CustomPaint(
+                              size: const Size(double.infinity, double.infinity),
+                              painter: MimiPainter(face)),
+                        );
+                      },
+                    ),
+                  ),
                 ),
-              ),
+                Positioned(
+                  left: 0,
+                  top: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      mini('🍓', fullness, Colors.orange),
+                      mini('⚡', energy, Colors.amber),
+                      mini('💖', joy, Colors.pinkAccent),
+                    ],
+                  ),
+                ),
+              ]),
             ),
-            bar(t('hunger'), fullness, Colors.orange),
-            bar(t('energy'), energy, Colors.amber),
-            bar(t('joy'), joy, Colors.pinkAccent),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -333,6 +444,7 @@ class MimiPainter extends CustomPainter {
   void paint(Canvas c, Size s) {
     final cx = s.width / 2, cy = s.height / 2;
     final r = min(s.width, s.height) * 0.36;
+    const skin = Color(0xFFFFB6D0);
 
     c.drawOval(
         Rect.fromCenter(
@@ -346,7 +458,7 @@ class MimiPainter extends CustomPainter {
       c.drawCircle(Offset(cx + d * r * 0.7, cy - r * 0.8), r * 0.17, earIn);
     }
 
-    c.drawCircle(Offset(cx, cy), r, Paint()..color = const Color(0xFFFFB6D0));
+    c.drawCircle(Offset(cx, cy), r, Paint()..color = skin);
     c.drawCircle(
         Offset(cx, cy),
         r,
@@ -355,9 +467,30 @@ class MimiPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4);
 
-    final cheek = Paint()..color = const Color(0x66FF4F8B);
+    // গাল
+    Color cheekColor = const Color(0x66FF4F8B);
+    double cheekR = 0.16;
+    if (face == Face.shy) {
+      cheekColor = const Color(0xAAFF4F8B);
+      cheekR = 0.21;
+    } else if (face == Face.angry) {
+      cheekColor = const Color(0x88FF2A2A);
+    }
+    final cheek = Paint()..color = cheekColor;
     for (final d in [-1, 1]) {
-      c.drawCircle(Offset(cx + d * r * 0.58, cy + r * 0.22), r * 0.16, cheek);
+      final cc = Offset(cx + d * r * 0.58, cy + r * 0.22);
+      c.drawCircle(cc, r * cheekR, cheek);
+      if (face == Face.shy) {
+        final sl = Paint()
+          ..color = const Color(0xFFFF4F8B)
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round;
+        for (final k in [-1, 0, 1]) {
+          final b = cc.translate(k * r * 0.07, 0);
+          c.drawLine(b.translate(-r * 0.025, r * 0.05),
+              b.translate(r * 0.025, -r * 0.05), sl);
+        }
+      }
     }
 
     const dark = Color(0xFF4A2B3A);
@@ -367,7 +500,9 @@ class MimiPainter extends CustomPainter {
       ..strokeWidth = 5
       ..strokeCap = StrokeCap.round;
     final fill = Paint()..color = dark;
+    final white = Paint()..color = Colors.white;
 
+    // চোখ
     for (final d in [-1, 1]) {
       final e = Offset(cx + d * r * 0.38, cy - r * 0.1);
       final rect = Rect.fromCenter(center: e, width: r * 0.3, height: r * 0.22);
@@ -378,11 +513,33 @@ class MimiPainter extends CustomPainter {
         case Face.happy:
           c.drawArc(rect, pi, pi, false, line);
           break;
+        case Face.shy:
+          c.drawArc(
+              Rect.fromCenter(center: e, width: r * 0.22, height: r * 0.16),
+              pi,
+              pi,
+              false,
+              line);
+          break;
+        case Face.annoyed:
+          c.drawCircle(e, r * 0.09, fill);
+          c.drawRect(
+              Rect.fromLTRB(e.dx - r * 0.16, e.dy - r * 0.14, e.dx + r * 0.16,
+                  e.dy - r * 0.02),
+              Paint()..color = skin);
+          c.drawLine(Offset(e.dx - r * 0.14, e.dy - r * 0.02),
+              Offset(e.dx + r * 0.14, e.dy - r * 0.02), line);
+          break;
+        case Face.angry:
+          c.drawCircle(e, r * 0.09, fill);
+          c.drawCircle(e.translate(-r * 0.03, -r * 0.03), r * 0.03, white);
+          c.drawLine(Offset(e.dx + d * r * 0.17, e.dy - r * 0.22),
+              Offset(e.dx - d * r * 0.17, e.dy - r * 0.1), line);
+          break;
         default:
           final big = (face == Face.curious && d == 1) ? 0.14 : 0.09;
           c.drawCircle(e, r * big, fill);
-          c.drawCircle(e.translate(-r * 0.03, -r * 0.03), r * 0.03,
-              Paint()..color = Colors.white);
+          c.drawCircle(e.translate(-r * 0.03, -r * 0.03), r * 0.03, white);
           if (face == Face.sad) {
             c.drawCircle(e.translate(0, r * 0.2), r * 0.04,
                 Paint()..color = Colors.lightBlueAccent);
@@ -390,6 +547,7 @@ class MimiPainter extends CustomPainter {
       }
     }
 
+    // মুখ
     final m = Offset(cx, cy + r * 0.32);
     switch (face) {
       case Face.happy:
@@ -421,6 +579,29 @@ class MimiPainter extends CustomPainter {
       case Face.sleeping:
         c.drawArc(Rect.fromCenter(center: m, width: r * 0.16, height: r * 0.1),
             0, pi, false, line);
+        break;
+      case Face.annoyed:
+        c.drawLine(m.translate(-r * 0.12, r * 0.04),
+            m.translate(r * 0.12, r * 0.04), line);
+        break;
+      case Face.angry:
+        c.drawArc(
+            Rect.fromCenter(
+                center: m.translate(0, r * 0.12),
+                width: r * 0.32,
+                height: r * 0.2),
+            pi,
+            pi,
+            false,
+            line);
+        break;
+      case Face.shy:
+        final w = Rect.fromCenter(
+            center: m.translate(-r * 0.05, 0), width: r * 0.1, height: r * 0.08);
+        final w2 = Rect.fromCenter(
+            center: m.translate(r * 0.05, 0), width: r * 0.1, height: r * 0.08);
+        c.drawArc(w, 0, pi, false, line);
+        c.drawArc(w2, 0, pi, false, line);
         break;
       default:
         c.drawArc(Rect.fromCenter(center: m, width: r * 0.26, height: r * 0.16),
