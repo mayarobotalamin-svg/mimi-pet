@@ -21,6 +21,74 @@ class MimiApp extends StatelessWidget {
 
 enum Face { normal, happy, sleeping, sad, hungry, curious }
 
+enum Lang { en, bn, fil }
+
+const Map<Lang, String> langNames = {
+  Lang.en: 'English',
+  Lang.bn: 'বাংলা',
+  Lang.fil: 'Filipino',
+};
+
+const Map<Lang, Map<String, String>> strings = {
+  Lang.en: {
+    'hi': "Hi! I'm MIMI 🌸",
+    'sleepingNow': 'Shh... MIMI is sleeping 💤',
+    'tired': "I'm so tired... 😴",
+    'goodnight': 'Good night... 💤',
+    'wake': 'I woke up! ☀️',
+    'yum': 'Yum yum! 🍓',
+    'playMsg': 'Yay! Let\'s play more! 🎾',
+    'curious': 'Hm? What is it? 👀',
+    'hunger': '🍓 Hunger',
+    'energy': '⚡ Energy',
+    'joy': '💖 Joy',
+    'feed': '🍓 Feed',
+    'play': '🎾 Play',
+    'sleep': '🌙 Sleep',
+    'wakeBtn': '☀️ Wake up',
+    'settings': 'Settings',
+    'language': 'Language',
+  },
+  Lang.bn: {
+    'hi': 'হাই! আমি MIMI 🌸',
+    'sleepingNow': 'শশশ... MIMI ঘুমাচ্ছে 💤',
+    'tired': 'আমি খুব ক্লান্ত... 😴',
+    'goodnight': 'শুভরাত্রি... 💤',
+    'wake': 'ঘুম থেকে উঠলাম! ☀️',
+    'yum': 'ইয়াম ইয়াম! 🍓',
+    'playMsg': 'ইয়াহুউ! আরও খেলি! 🎾',
+    'curious': 'উঁ? কী হলো? 👀',
+    'hunger': '🍓 পেট',
+    'energy': '⚡ শক্তি',
+    'joy': '💖 আনন্দ',
+    'feed': '🍓 খাওয়াও',
+    'play': '🎾 খেলো',
+    'sleep': '🌙 ঘুমাও',
+    'wakeBtn': '☀️ জাগাও',
+    'settings': 'সেটিংস',
+    'language': 'ভাষা',
+  },
+  Lang.fil: {
+    'hi': 'Hi! Ako si MIMI 🌸',
+    'sleepingNow': 'Shh... natutulog si MIMI 💤',
+    'tired': 'Pagod na pagod ako... 😴',
+    'goodnight': 'Good night... 💤',
+    'wake': 'Gising na ako! ☀️',
+    'yum': 'Yum yum! Sarap! 🍓',
+    'playMsg': 'Yehey! Laro pa tayo! 🎾',
+    'curious': 'Hmm? Ano yun? 👀',
+    'hunger': '🍓 Gutom',
+    'energy': '⚡ Lakas',
+    'joy': '💖 Saya',
+    'feed': '🍓 Pakainin',
+    'play': '🎾 Laro',
+    'sleep': '🌙 Tulog',
+    'wakeBtn': '☀️ Gisingin',
+    'settings': 'Settings',
+    'language': 'Wika',
+  },
+};
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
   @override
@@ -28,16 +96,19 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
+  Lang lang = Lang.en;
   double fullness = 70, energy = 80, joy = 70;
   bool sleeping = false;
   Face? temp;
-  String msg = 'হাই! আমি MIMI 🌸';
+  String msgKey = 'hi';
   Timer? tick, tempTimer;
   late final AnimationController idle =
       AnimationController(vsync: this, duration: const Duration(seconds: 2))
         ..repeat();
-  late final AnimationController jump =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
+  late final AnimationController jump = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 600));
+
+  String t(String k) => strings[lang]![k]!;
 
   @override
   void initState() {
@@ -63,7 +134,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         energy = _c(energy + 4);
         if (energy >= 100) {
           sleeping = false;
-          msg = 'ঘুম থেকে উঠলাম! ☀️';
+          msgKey = 'wake';
         }
       } else {
         energy = _c(energy - 0.6);
@@ -72,9 +143,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     });
   }
 
-  void _show(Face f, String m, {int ms = 1500}) {
+  void _show(Face f, String key, {int ms = 1500}) {
     temp = f;
-    msg = m;
+    msgKey = key;
     tempTimer?.cancel();
     tempTimer = Timer(Duration(milliseconds: ms), () {
       if (mounted) setState(() => temp = null);
@@ -82,23 +153,24 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   void feed() {
-    if (sleeping) return setState(() => msg = 'শশশ... MIMI ঘুমাচ্ছে 💤');
+    if (sleeping) return setState(() => msgKey = 'sleepingNow');
     setState(() {
       fullness = _c(fullness + 25);
+      energy = _c(energy + 15); // খাওয়ালে শক্তি বাড়ে
       joy = _c(joy + 5);
-      _show(Face.happy, 'ইয়াম ইয়াম! 🍓');
+      _show(Face.happy, 'yum');
     });
     jump.forward(from: 0);
   }
 
   void play() {
-    if (sleeping) return setState(() => msg = 'শশশ... MIMI ঘুমাচ্ছে 💤');
-    if (energy < 10) return setState(() => msg = 'আমি খুব ক্লান্ত... 😴');
+    if (sleeping) return setState(() => msgKey = 'sleepingNow');
+    if (energy < 10) return setState(() => msgKey = 'tired');
     setState(() {
       joy = _c(joy + 20);
       energy = _c(energy - 10);
       fullness = _c(fullness - 5);
-      _show(Face.happy, 'ইয়াহুউ! আরও খেলি! 🎾');
+      _show(Face.happy, 'playMsg');
     });
     jump.forward(from: 0);
   }
@@ -107,13 +179,55 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
     setState(() {
       sleeping = !sleeping;
       temp = null;
-      msg = sleeping ? 'শুভরাত্রি... 💤' : 'ঘুম থেকে উঠলাম! ☀️';
+      msgKey = sleeping ? 'goodnight' : 'wake';
     });
   }
 
   void poke() {
     if (sleeping) return;
-    setState(() => _show(Face.curious, 'উঁ? কী হলো? 👀', ms: 1200));
+    setState(() => _show(Face.curious, 'curious', ms: 1200));
+  }
+
+  void openSettings() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('⚙️ ${t('settings')}',
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Text(t('language'),
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                RadioGroup<Lang>(
+                  groupValue: lang,
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() => lang = v);
+                    setSheet(() {});
+                  },
+                  child: Column(
+                    children: [
+                      for (final l in Lang.values)
+                        RadioListTile<Lang>(
+                          value: l,
+                          title: Text(langNames[l]!),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Face get face {
@@ -128,12 +242,14 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget bar(String label, double v, Color color) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(children: [
-          SizedBox(width: 90, child: Text(label)),
+          SizedBox(width: 100, child: Text(label)),
           Expanded(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: LinearProgressIndicator(
-                  value: v / 100, minHeight: 12, color: color,
+                  value: v / 100,
+                  minHeight: 12,
+                  color: color,
                   backgroundColor: Colors.white),
             ),
           ),
@@ -147,17 +263,26 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(children: [
-            const Text('MIMI ❤️',
-                style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFFD9446F))),
+            Row(children: [
+              const SizedBox(width: 48),
+              const Expanded(
+                child: Text('MIMI ❤️',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFD9446F))),
+              ),
+              IconButton(
+                  onPressed: openSettings,
+                  icon: const Icon(Icons.settings, color: Color(0xFFD9446F))),
+            ]),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
                   color: Colors.white, borderRadius: BorderRadius.circular(16)),
-              child: Text(msg, style: const TextStyle(fontSize: 16)),
+              child: Text(t(msgKey), style: const TextStyle(fontSize: 16)),
             ),
             Expanded(
               child: GestureDetector(
@@ -179,18 +304,18 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ),
               ),
             ),
-            bar('🍓 পেট', fullness, Colors.orange),
-            bar('⚡ শক্তি', energy, Colors.amber),
-            bar('💖 আনন্দ', joy, Colors.pinkAccent),
+            bar(t('hunger'), fullness, Colors.orange),
+            bar(t('energy'), energy, Colors.amber),
+            bar(t('joy'), joy, Colors.pinkAccent),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                FilledButton.tonal(onPressed: feed, child: const Text('🍓 খাওয়াও')),
-                FilledButton.tonal(onPressed: play, child: const Text('🎾 খেলো')),
+                FilledButton.tonal(onPressed: feed, child: Text(t('feed'))),
+                FilledButton.tonal(onPressed: play, child: Text(t('play'))),
                 FilledButton.tonal(
                     onPressed: toggleSleep,
-                    child: Text(sleeping ? '☀️ জাগাও' : '🌙 ঘুমাও')),
+                    child: Text(sleeping ? t('wakeBtn') : t('sleep'))),
               ],
             ),
           ]),
@@ -210,7 +335,8 @@ class MimiPainter extends CustomPainter {
     final r = min(s.width, s.height) * 0.36;
 
     c.drawOval(
-        Rect.fromCenter(center: Offset(cx, cy + r * 1.05), width: r * 1.6, height: r * 0.2),
+        Rect.fromCenter(
+            center: Offset(cx, cy + r * 1.05), width: r * 1.6, height: r * 0.2),
         Paint()..color = Colors.black12);
 
     final ear = Paint()..color = const Color(0xFFFF8FB8);
@@ -234,7 +360,7 @@ class MimiPainter extends CustomPainter {
       c.drawCircle(Offset(cx + d * r * 0.58, cy + r * 0.22), r * 0.16, cheek);
     }
 
-    final dark = const Color(0xFF4A2B3A);
+    const dark = Color(0xFF4A2B3A);
     final line = Paint()
       ..color = dark
       ..style = PaintingStyle.stroke
@@ -268,27 +394,37 @@ class MimiPainter extends CustomPainter {
     switch (face) {
       case Face.happy:
         final p = Path()
-          ..addArc(Rect.fromCenter(center: m, width: r * 0.36, height: r * 0.3), 0, pi)
+          ..addArc(Rect.fromCenter(center: m, width: r * 0.36, height: r * 0.3),
+              0, pi)
           ..close();
         c.drawPath(p, Paint()..color = const Color(0xFFD9446F));
         break;
       case Face.sad:
         c.drawArc(
-            Rect.fromCenter(center: m.translate(0, r * 0.1), width: r * 0.26, height: r * 0.16),
-            pi, pi, false, line);
+            Rect.fromCenter(
+                center: m.translate(0, r * 0.1),
+                width: r * 0.26,
+                height: r * 0.16),
+            pi,
+            pi,
+            false,
+            line);
         break;
       case Face.hungry:
-        c.drawOval(Rect.fromCenter(center: m, width: r * 0.14, height: r * 0.18),
+        c.drawOval(
+            Rect.fromCenter(center: m, width: r * 0.14, height: r * 0.18),
             Paint()..color = const Color(0xFFD9446F));
         break;
       case Face.curious:
         c.drawCircle(m, r * 0.05, fill);
         break;
       case Face.sleeping:
-        c.drawArc(Rect.fromCenter(center: m, width: r * 0.16, height: r * 0.1), 0, pi, false, line);
+        c.drawArc(Rect.fromCenter(center: m, width: r * 0.16, height: r * 0.1),
+            0, pi, false, line);
         break;
       default:
-        c.drawArc(Rect.fromCenter(center: m, width: r * 0.26, height: r * 0.16), 0, pi, false, line);
+        c.drawArc(Rect.fromCenter(center: m, width: r * 0.26, height: r * 0.16),
+            0, pi, false, line);
     }
   }
 
