@@ -1,7 +1,7 @@
 name: mimi_pet
 description: MIMI, a tiny virtual pet
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  shared_preferences: ^2.2.0
 
 flutter:
   uses-material-design: true
