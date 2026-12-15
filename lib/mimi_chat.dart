@@ -61,6 +61,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
   SharedPreferences? prefs;
   Uint8List? photoBytes;
   bool photoTried = false;
+  int _exchanges = 0;
   Lang get l => widget.lang;
 
   String get _key => 'mimi_hist_${FirebaseAuth.instance.currentUser?.uid ?? 'x'}';
@@ -217,6 +218,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
       }
       Sfx.play(Snd.receive);
       conv.msgs.add(Msg('assistant', reply, photo: wantPhoto && photoBytes != null));
+      _memorize(conv);
     } catch (e) {
       conv.msgs.add(Msg(
           'assistant',
@@ -228,6 +230,24 @@ class _MimiChatPageState extends State<MimiChatPage> {
     if (mounted) setState(() => busyId = null);
     _persist();
     _down();
+  }
+
+  // প্রতি ২টা উত্তর পরপর MIMI দীর্ঘমেয়াদি নোট আপডেট করে
+  Future<void> _memorize(Conv conv) async {
+    _exchanges++;
+    if (_exchanges % 2 != 0) return;
+    try {
+      final token = await FirebaseAuth.instance.currentUser!.getIdToken();
+      final all = conv.msgs.where((m) => !m.err).toList();
+      final last = all.length > 10 ? all.sublist(all.length - 10) : all;
+      await http.post(Uri.parse(workerUrl),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'idToken': token,
+            'mode': 'memorize',
+            'messages': last.map((m) => {'role': m.role, 'content': m.text}).toList(),
+          }));
+    } catch (_) {}
   }
 
   Widget bubble(Msg m) {
