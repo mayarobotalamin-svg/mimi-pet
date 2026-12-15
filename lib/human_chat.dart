@@ -1,16 +1,25 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
 import 'firebase_config.dart';
 import 'main.dart';
+import 'media_widgets.dart';
 import 'sfx.dart';
 import 'typing_dots.dart';
 
 typedef Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
 
 const reactEmojis = ['❤️', '😂', '😮', '😢', '👍', '🙏'];
+const maxVoiceSecs = 90;
+const maxMediaBytes = 600 * 1024;
 
 class HumanChatPage extends StatefulWidget {
   final Lang lang;
@@ -23,6 +32,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   final ctrl = TextEditingController();
   final focus = FocusNode();
   final db = FirebaseFirestore.instance;
+  final _rec = AudioRecorder();
   Lang get l => widget.lang;
   User get user => FirebaseAuth.instance.currentUser!;
   bool get admin => (user.email ?? '').toLowerCase() == adminEmail;
@@ -31,7 +41,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   String get otherName => admin ? 'Fei 💖' : 'Al-Amin 💖';
 
   bool fg = true;
-  Timer? clock, typingStop;
+  Timer? clock, typingStop, recTimer;
   DateTime? lastTypingWrite;
   Map<String, dynamic>? presence;
   Map<String, dynamic>? replyTo;
@@ -41,6 +51,11 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   late final Stream<QuerySnapshot<Map<String, dynamic>>> chatStream;
   String? lastTopId;
   bool firstSnap = true;
+
+  bool recording = false;
+  int recSecs = 0;
+  final Map<String, Uint8List> _imgCache = {};
+  final Set<String> _trBusy = {}, _trFailed = {}, _deleting = {};
 
   @override
   void initState() {
@@ -100,10 +115,12 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     clock?.cancel();
     typingStop?.cancel();
+    recTimer?.cancel();
     unseenSub?.cancel();
     soundSub?.cancel();
     presenceSub?.cancel();
     _setTyping(false);
+    _rec.dispose();
     ctrl.dispose();
     focus.dispose();
     super.dispose();
@@ -137,6 +154,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   }
 
   void _onTyping(String v) {
+    setState(() {});
     if (v.trim().isEmpty) {
       typingStop?.cancel();
       lastTypingWrite = null;
@@ -155,44 +173,160 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     });
   }
 
-  Future<void> send() async {
-    final t = ctrl.text.trim();
-    if (t.isEmpty) return;
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  // ---------- পাঠানো ----------
+  Future<void> _post(Map<String, dynamic> extra) async {
     final rep = replyTo;
-    ctrl.clear();
-    setState(() => replyTo = null);
-    typingStop?.cancel();
-    lastTypingWrite = null;
-    _setTyping(false);
+    if (mounted) setState(() => replyTo = null);
     Sfx.play(Snd.send);
     try {
       await db.collection('chat').add({
-        'text': t,
         'from': me,
         'name': user.displayName ?? '',
         'ts': FieldValue.serverTimestamp(),
+        'expireAt': Timestamp.fromDate(DateTime.now().add(const Duration(hours: 24))),
         'delivered': false,
         'seen': false,
         if (rep != null) 'replyTo': rep,
+        ...extra,
       });
     } catch (e) {
       _snack('$e');
     }
   }
 
-  void _snack(String m) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  Future<void> send() async {
+    final t = ctrl.text.trim();
+    if (t.isEmpty) return;
+    ctrl.clear();
+    typingStop?.cancel();
+    lastTypingWrite = null;
+    _setTyping(false);
+    await _post({'type': 'text', 'text': t});
+  }
+
+  Future<void> sendPhoto() async {
+    try {
+      final x = await ImagePicker()
+          .pickImage(source: ImageSource.gallery, maxWidth: 900, imageQuality: 60);
+      if (x == null) return;
+      final bytes = await x.readAsBytes();
+      if (bytes.length > maxMediaBytes) {
+        _snack(tx(l, 'Photo is too large', 'ছবিটা অনেক বড়', 'Masyadong malaki ang larawan'));
+        return;
+      }
+      await _post({'type': 'image', 'text': '', 'img': base64Encode(bytes)});
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  // ---------- ভয়েস ----------
+  Future<void> startRec() async {
+    try {
+      if (!await _rec.hasPermission()) {
+        _snack(tx(l, 'Microphone permission needed', 'মাইক্রোফোনের অনুমতি দিন',
+            'Kailangan ang pahintulot sa mikropono'));
+        return;
+      }
+      final path = '${Directory.systemTemp.path}/v${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _rec.start(
+        const RecordConfig(
+            encoder: AudioEncoder.aacLc, bitRate: 32000, sampleRate: 22050, numChannels: 1),
+        path: path,
+      );
+      recSecs = 0;
+      recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        recSecs++;
+        if (recSecs >= maxVoiceSecs) {
+          stopRec(send: true);
+        } else if (mounted) {
+          setState(() {});
+        }
+      });
+      if (mounted) setState(() => recording = true);
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  Future<void> stopRec({required bool send}) async {
+    recTimer?.cancel();
+    final secs = recSecs;
+    String? path;
+    try {
+      path = await _rec.stop();
+    } catch (_) {}
+    if (mounted) setState(() => recording = false);
+    if (path == null) return;
+    try {
+      final f = File(path);
+      if (send && secs >= 1) {
+        final bytes = await f.readAsBytes();
+        if (bytes.length > maxMediaBytes) {
+          _snack(tx(l, 'Voice message is too long', 'ভয়েস মেসেজ অনেক বড়',
+              'Masyadong mahaba ang voice message'));
+        } else {
+          await _post({'type': 'audio', 'text': '', 'aud': base64Encode(bytes), 'dur': secs});
+        }
+      }
+      await f.delete();
+    } catch (e) {
+      _snack('$e');
+    }
+  }
+
+  // ---------- অনুবাদ ----------
+  void _ensureTr(List<Doc> docs) {
+    final tgt = l.name;
+    for (final d in docs) {
+      final m = d.data();
+      if (m['from'] != other || m['unsent'] == true) continue;
+      if ((m['type'] ?? 'text') != 'text') continue;
+      final text = '${m['text'] ?? ''}'.trim();
+      if (text.isEmpty) continue;
+      final tr = m['tr'] as Map?;
+      if (tr != null && tr[tgt] != null) continue;
+      final key = '${d.id}_$tgt';
+      if (_trBusy.contains(key) || _trFailed.contains(key)) continue;
+      _trBusy.add(key);
+      _translate(d, text, tgt, key);
+    }
+  }
+
+  Future<void> _translate(Doc d, String text, String tgt, String key) async {
+    try {
+      final token = await user.getIdToken();
+      final res = await http.post(Uri.parse(workerUrl),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'idToken': token, 'mode': 'translate', 'text': text, 'target': tgt}));
+      final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      if (res.statusCode != 200) throw '${data['error']}';
+      final out = ((data['reply'] as String?) ?? '').trim();
+      if (out.isEmpty) throw 'empty';
+      await d.reference.update({'tr.$tgt': out});
+    } catch (_) {
+      _trFailed.add(key);
+    }
+    _trBusy.remove(key);
+  }
+
+  // ---------- মেসেজ অ্যাকশন ----------
+  String _label(Map<String, dynamic> d) {
+    final type = d['type'] ?? 'text';
+    if (type == 'image') return '📷 ${tx(l, 'Photo', 'ছবি', 'Larawan')}';
+    if (type == 'audio') return '🎤 ${tx(l, 'Voice message', 'ভয়েস মেসেজ', 'Voice message')}';
+    return '${d['text'] ?? ''}';
   }
 
   void _startReply(Doc doc) {
     final d = doc.data();
     if (d['unsent'] == true) return;
-    setState(() => replyTo = {
-          'id': doc.id,
-          'text': '${d['text'] ?? ''}',
-          'from': d['from'],
-        });
+    setState(() => replyTo = {'id': doc.id, 'text': _label(d), 'from': d['from']});
     focus.requestFocus();
   }
 
@@ -236,7 +370,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     );
     if (ok != true) return;
     try {
-      await doc.reference.update({'unsent': true, 'text': ''});
+      await doc.reference.update({'unsent': true, 'text': '', 'img': '', 'aud': ''});
     } catch (e) {
       _snack('$e');
     }
@@ -246,6 +380,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     final d = doc.data();
     final mine = d['from'] == me;
     final unsent = d['unsent'] == true;
+    final isText = (d['type'] ?? 'text') == 'text';
     final reacts = d['reactions'] as Map?;
     final myReact = reacts == null ? null : reacts[me] as String?;
     showModalBottomSheet(
@@ -281,7 +416,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
                 _startReply(doc);
               },
             ),
-          if (!unsent)
+          if (!unsent && isText)
             ListTile(
               leading: const Icon(Icons.copy),
               title: Text(tx(l, 'Copy', 'কপি', 'Kopyahin')),
@@ -315,6 +450,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     );
   }
 
+  // ---------- স্ট্যাটাস ----------
   String fmtTime(DateTime t) {
     final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
     final m = t.minute.toString().padLeft(2, '0');
@@ -369,7 +505,8 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     return const Icon(Icons.done, size: 16, color: Colors.black45);
   }
 
-  Widget replyPreview(Map rep, bool mine) {
+  // ---------- বাবল ----------
+  Widget replyPreview(Map rep) {
     final byMe = rep['from'] == me;
     final who = byMe ? tx(l, 'You', 'আপনি', 'Ikaw') : otherName;
     return Container(
@@ -388,6 +525,39 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
             maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
       ]),
     );
+  }
+
+  Widget _body(Doc doc, Map<String, dynamic> d, bool mine) {
+    final type = d['type'] ?? 'text';
+    if (type == 'image') {
+      final b64 = (d['img'] as String?) ?? '';
+      if (b64.isEmpty) return const SizedBox.shrink();
+      final bytes = _imgCache.putIfAbsent(doc.id, () => base64Decode(b64));
+      return GestureDetector(
+        onTap: () => showPhoto(context, bytes),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.memory(bytes, width: 220, fit: BoxFit.cover, gaplessPlayback: true),
+        ),
+      );
+    }
+    if (type == 'audio') {
+      final b64 = (d['aud'] as String?) ?? '';
+      if (b64.isEmpty) return const SizedBox.shrink();
+      return VoiceBubble(key: ValueKey('v${doc.id}'), b64: b64, secs: (d['dur'] as int?) ?? 1);
+    }
+    final orig = '${d['text'] ?? ''}';
+    final tr = d['tr'] as Map?;
+    final translated = (mine || tr == null) ? null : tr[l.name] as String?;
+    final showTr =
+        translated != null && translated.trim().isNotEmpty && translated.trim() != orig.trim();
+    if (!showTr) return Text(orig, style: const TextStyle(fontSize: 16));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(translated, style: const TextStyle(fontSize: 16)),
+      const SizedBox(height: 4),
+      Text('🌐 $orig',
+          style: const TextStyle(fontSize: 12, color: Colors.black54, fontStyle: FontStyle.italic)),
+    ]);
   }
 
   Widget messageItem(Doc doc) {
@@ -412,7 +582,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
         mainAxisSize: MainAxisSize.min,
         children: [
           if (rep != null && !unsent)
-            Align(alignment: Alignment.centerLeft, child: replyPreview(rep, mine)),
+            Align(alignment: Alignment.centerLeft, child: replyPreview(rep)),
           Align(
             alignment: Alignment.centerLeft,
             child: unsent
@@ -420,7 +590,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
                     '🚫 ${tx(l, 'This message was unsent', 'মেসেজটি আনসেন্ট করা হয়েছে', 'Na-unsend ang mensahe')}',
                     style: const TextStyle(
                         fontSize: 15, fontStyle: FontStyle.italic, color: Colors.black54))
-                : Text('${d['text'] ?? ''}', style: const TextStyle(fontSize: 16)),
+                : _body(doc, d, mine),
           ),
           const SizedBox(height: 2),
           Row(mainAxisSize: MainAxisSize.min, children: [
@@ -504,6 +674,55 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     );
   }
 
+  Widget inputBar() {
+    if (recording) {
+      final m = recSecs ~/ 60, s = recSecs % 60;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        child: Row(children: [
+          IconButton(
+              icon: const Icon(Icons.delete, color: Colors.red),
+              onPressed: () => stopRec(send: false)),
+          const Icon(Icons.fiber_manual_record, color: Colors.red, size: 14),
+          const SizedBox(width: 6),
+          Text('$m:${s.toString().padLeft(2, '0')}'),
+          const Spacer(),
+          Text(tx(l, 'Recording...', 'রেকর্ড হচ্ছে...', 'Nagre-record...')),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: () => stopRec(send: true), icon: const Icon(Icons.send)),
+        ]),
+      );
+    }
+    final hasText = ctrl.text.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 12, 12),
+      child: Row(children: [
+        IconButton(
+            onPressed: sendPhoto,
+            icon: const Icon(Icons.photo_outlined, color: Color(0xFFD9446F))),
+        Expanded(
+          child: TextField(
+            controller: ctrl,
+            focusNode: focus,
+            onChanged: _onTyping,
+            onSubmitted: (_) => send(),
+            decoration: InputDecoration(
+              hintText: tx(l, 'Type a message...', 'মেসেজ লিখুন...', 'Mag-type ng mensahe...'),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filled(
+            onPressed: hasText ? send : startRec,
+            icon: Icon(hasText ? Icons.send : Icons.mic)),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final on = isOnline(presence);
@@ -528,10 +747,23 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
               builder: (ctx, snap) {
                 if (snap.hasError) return Center(child: Text('${snap.error}'));
                 if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                final docs = snap.data!.docs.where((x) {
-                  final del = x.data()['deletedFor'] as List?;
-                  return !(del != null && del.contains(me));
-                }).toList();
+                final now = DateTime.now();
+                final docs = <Doc>[];
+                for (final x in snap.data!.docs) {
+                  final dd = x.data();
+                  final ts = (dd['ts'] as Timestamp?)?.toDate();
+                  // ২৪ ঘণ্টা পার: লুকাও ও সার্ভার থেকে মোছো
+                  if (ts != null && now.difference(ts) > const Duration(hours: 24)) {
+                    if (_deleting.add(x.id)) {
+                      x.reference.delete().catchError((_) {});
+                    }
+                    continue;
+                  }
+                  final del = dd['deletedFor'] as List?;
+                  if (del != null && del.contains(me)) continue;
+                  docs.add(x);
+                }
+                _ensureTr(docs);
                 if (docs.isEmpty && !typing) {
                   return Center(
                       child: Text(tx(l, 'Say hi 👋', 'একটা হাই বলুন 👋', 'Mag-hi ka 👋')));
@@ -552,28 +784,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
             ),
           ),
           if (replyTo != null) replyBar(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: ctrl,
-                  focusNode: focus,
-                  onChanged: _onTyping,
-                  onSubmitted: (_) => send(),
-                  decoration: InputDecoration(
-                    hintText: tx(l, 'Type a message...', 'মেসেজ লিখুন...', 'Mag-type ng mensahe...'),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(onPressed: send, icon: const Icon(Icons.send)),
-            ]),
-          ),
+          inputBar(),
         ]),
       ),
     );
