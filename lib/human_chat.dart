@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
+import 'call_service.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'media_widgets.dart';
@@ -21,6 +22,7 @@ typedef Doc = QueryDocumentSnapshot<Map<String, dynamic>>;
 const reactEmojis = ['❤️', '😂', '😮', '😢', '👍', '🙏'];
 const maxVoiceSecs = 90;
 const maxMediaBytes = 600 * 1024;
+const autoDelay = Duration(minutes: 3);
 
 class HumanChatPage extends StatefulWidget {
   final Lang lang;
@@ -40,6 +42,8 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   String get me => admin ? 'admin' : 'fei';
   String get other => admin ? 'fei' : 'admin';
   String get otherName => admin ? 'Fei 💖' : 'Al-Amin 💖';
+  // অনুবাদের ভাষা ঠিক করা: Al-Amin বাংলা দেখে, Fei Filipino দেখে
+  String get trLang => admin ? 'bn' : 'fil';
 
   bool fg = true;
   Timer? clock, typingStop, recTimer;
@@ -55,8 +59,9 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
 
   bool recording = false;
   int recSecs = 0;
+  List<Doc> _all = [];
   final Map<String, Uint8List> _imgCache = {};
-  final Set<String> _trBusy = {}, _trFailed = {}, _deleting = {};
+  final Set<String> _trBusy = {}, _trFailed = {}, _deleting = {}, _autoDone = {};
 
   @override
   void initState() {
@@ -75,6 +80,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
 
     clock = Timer.periodic(const Duration(seconds: 2), (_) {
       if (mounted) setState(() {});
+      _checkAuto();
     });
 
     unseenSub = db
@@ -106,7 +112,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
       }
       if (d.id != lastTopId) {
         lastTopId = d.id;
-        if (d.data()['from'] == other) Sfx.play(Snd.receive);
+        if (d.data()['from'] != me) Sfx.play(Snd.receive);
       }
     }, onError: (_) {});
   }
@@ -177,6 +183,50 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   void _snack(String m) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  // ---------- অটো-রিপ্লাই (শুধু Fei-র ফোনে চলে) ----------
+  Future<void> _checkAuto() async {
+    if (admin || _all.isEmpty) return;
+    final last = _all.first;
+    final d = last.data();
+    if (d['from'] != 'fei' || d['unsent'] == true) return;
+    final ts = (d['ts'] as Timestamp?)?.toDate();
+    if (ts == null) return;
+    final now = DateTime.now();
+    if (now.difference(ts) < autoDelay) return;
+    for (final x in _all) {
+      if (x.data()['from'] == 'mimi') {
+        final t = (x.data()['ts'] as Timestamp?)?.toDate();
+        if (t == null || now.difference(t) < const Duration(minutes: 10)) return;
+        break;
+      }
+    }
+    if (!_autoDone.add(last.id)) return;
+    final type = d['type'] ?? 'text';
+    final txt = type == 'text'
+        ? '${d['text'] ?? ''}'
+        : (type == 'image' ? '(sent a photo)' : '(sent a voice message)');
+    try {
+      final token = await user.getIdToken();
+      final res = await http.post(Uri.parse(workerUrl),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'idToken': token, 'mode': 'autoreply', 'text': txt}));
+      final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      if (res.statusCode != 200) throw '${data['error']}';
+      final out = ((data['reply'] as String?) ?? '').trim();
+      if (out.isEmpty) throw 'empty';
+      await db.collection('chat').doc('auto_${last.id}').set({
+        'from': 'mimi',
+        'name': 'MIMI',
+        'type': 'text',
+        'text': out,
+        'ts': FieldValue.serverTimestamp(),
+        'expireAt': Timestamp.fromDate(DateTime.now().add(const Duration(hours: 24))),
+        'delivered': true,
+        'seen': true,
+      });
+    } catch (_) {}
   }
 
   // ---------- পাঠানো ----------
@@ -283,10 +333,11 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
 
   // ---------- অনুবাদ ----------
   void _ensureTr(List<Doc> docs) {
-    final tgt = l.name;
+    final tgt = trLang;
     for (final d in docs) {
       final m = d.data();
-      if (m['from'] != other || m['unsent'] == true) continue;
+      if (m['from'] == me || m['unsent'] == true) continue;
+      if (m['from'] == 'mimi' && !admin) continue;
       if ((m['type'] ?? 'text') != 'text') continue;
       final text = '${m['text'] ?? ''}'.trim();
       if (text.isEmpty) continue;
@@ -549,12 +600,12 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     }
     final orig = '${d['text'] ?? ''}';
     final tr = d['tr'] as Map?;
-    final translated = (mine || tr == null) ? null : tr[l.name] as String?;
+    final translated = (mine || tr == null) ? null : tr[trLang] as String?;
     final showTr =
         translated != null && translated.trim().isNotEmpty && translated.trim() != orig.trim();
-        if (!showTr) return LinkText(orig, style: const TextStyle(fontSize: 16));
+    if (!showTr) return LinkText(orig, style: const TextStyle(fontSize: 16));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-           LinkText(translated ?? orig, style: const TextStyle(fontSize: 16)),
+      LinkText(translated ?? orig, style: const TextStyle(fontSize: 16)),
       const SizedBox(height: 4),
       Text('🌐 $orig',
           style: const TextStyle(fontSize: 12, color: Colors.black54, fontStyle: FontStyle.italic)),
@@ -564,6 +615,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   Widget messageItem(Doc doc) {
     final d = doc.data();
     final mine = d['from'] == me;
+    final fromMimi = d['from'] == 'mimi';
     final unsent = d['unsent'] == true;
     final ts = (d['ts'] as Timestamp?)?.toDate() ?? DateTime.now();
     final rep = d['replyTo'] as Map?;
@@ -575,13 +627,22 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
       padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
       decoration: BoxDecoration(
-        color: mine ? const Color(0xFFFFB6D0) : Colors.white,
+        color: mine
+            ? const Color(0xFFFFB6D0)
+            : (fromMimi ? const Color(0xFFFFF3C4) : Colors.white),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (fromMimi)
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('MIMI 🌸',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFD9446F))),
+            ),
           if (rep != null && !unsent)
             Align(alignment: Alignment.centerLeft, child: replyPreview(rep)),
           Align(
@@ -739,6 +800,16 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
                   color: on ? Colors.green.shade700 : Colors.black54,
                   fontWeight: FontWeight.normal)),
         ]),
+        actions: [
+          IconButton(
+              tooltip: 'Voice call',
+              icon: const Icon(Icons.call, color: Color(0xFFD9446F)),
+              onPressed: () => CallService.start(context, 'audio')),
+          IconButton(
+              tooltip: 'Video call',
+              icon: const Icon(Icons.videocam, color: Color(0xFFD9446F)),
+              onPressed: () => CallService.start(context, 'video')),
+        ],
       ),
       body: SafeArea(
         child: Column(children: [
@@ -748,12 +819,12 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
               builder: (ctx, snap) {
                 if (snap.hasError) return Center(child: Text('${snap.error}'));
                 if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                _all = snap.data!.docs;
                 final now = DateTime.now();
                 final docs = <Doc>[];
                 for (final x in snap.data!.docs) {
                   final dd = x.data();
                   final ts = (dd['ts'] as Timestamp?)?.toDate();
-                  // ২৪ ঘণ্টা পার: লুকাও ও সার্ভার থেকে মোছো
                   if (ts != null && now.difference(ts) > const Duration(hours: 24)) {
                     if (_deleting.add(x.id)) {
                       x.reference.delete().catchError((_) {});
