@@ -13,6 +13,7 @@ import 'call_service.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'media_widgets.dart';
+import 'notify.dart';
 import 'rich_text.dart';
 import 'sfx.dart';
 import 'typing_dots.dart';
@@ -42,7 +43,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   String get me => admin ? 'admin' : 'fei';
   String get other => admin ? 'fei' : 'admin';
   String get otherName => admin ? 'Fei 💖' : 'Al-Amin 💖';
-  // অনুবাদের ভাষা ঠিক করা: Al-Amin বাংলা দেখে, Fei Filipino দেখে
+  // অনুবাদের ভাষা: Al-Amin বাংলা দেখে, Fei Filipino দেখে
   String get trLang => admin ? 'bn' : 'fil';
 
   bool fg = true;
@@ -67,6 +68,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Notify.humanChatOpen = true;
     chatStream = db
         .collection('chat')
         .orderBy('ts', descending: true)
@@ -120,6 +122,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Notify.humanChatOpen = false;
     clock?.cancel();
     typingStop?.cancel();
     recTimer?.cancel();
@@ -605,7 +608,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
         translated != null && translated.trim().isNotEmpty && translated.trim() != orig.trim();
     if (!showTr) return LinkText(orig, style: const TextStyle(fontSize: 16));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      LinkText(translated ?? orig, style: const TextStyle(fontSize: 16)),
+      LinkText(translated, style: const TextStyle(fontSize: 16)),
       const SizedBox(height: 4),
       Text('🌐 $orig',
           style: const TextStyle(fontSize: 12, color: Colors.black54, fontStyle: FontStyle.italic)),
