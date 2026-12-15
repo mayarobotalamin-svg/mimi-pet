@@ -23,8 +23,8 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --project-name mimi_pet --org com.mimi .
 
-      - name: Allow internet
-        run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+      - name: Permissions (internet + microphone)
+        run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application|' android/app/src/main/AndroidManifest.xml
 
       - name: Set minSdk for Firebase
         run: |
