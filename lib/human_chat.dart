@@ -12,6 +12,7 @@ import 'package:record/record.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'media_widgets.dart';
+import 'rich_text.dart';
 import 'sfx.dart';
 import 'typing_dots.dart';
 
@@ -551,9 +552,9 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     final translated = (mine || tr == null) ? null : tr[l.name] as String?;
     final showTr =
         translated != null && translated.trim().isNotEmpty && translated.trim() != orig.trim();
-    if (!showTr) return Text(orig, style: const TextStyle(fontSize: 16));
+        if (!showTr) return LinkText(orig, style: const TextStyle(fontSize: 16));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(translated, style: const TextStyle(fontSize: 16)),
+           LinkText(translated ?? orig, style: const TextStyle(fontSize: 16)),
       const SizedBox(height: 4),
       Text('🌐 $orig',
           style: const TextStyle(fontSize: 12, color: Colors.black54, fontStyle: FontStyle.italic)),
