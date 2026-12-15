@@ -2,8 +2,18 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-void main() => runApp(const MimiApp());
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_config.dart';
+import 'auth_page.dart';
+import 'mimi_chat.dart';
+import 'human_chat.dart';
+import 'admin_page.dart';
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: firebaseOptions);
+  runApp(const MimiApp());
+}
 
 class MimiApp extends StatelessWidget {
   const MimiApp({super.key});
@@ -323,7 +333,62 @@ class _HomePageState extends State<HomePage>
       ),
     );
   }
+  bool get loggedIn => FirebaseAuth.instance.currentUser != null;
+  bool get isAdmin =>
+      (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase() == adminEmail;
 
+  Future<void> openFeature(String which) async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      final ok = await Navigator.push<bool>(
+          context, MaterialPageRoute(builder: (_) => AuthPage(lang: lang)));
+      if (!mounted) return;
+      setState(() {});
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+    if (which == 'voice') {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tx(lang, 'Voice chat is coming soon 🎤', 'ভয়েস চ্যাট শীঘ্রই আসছে 🎤',
+              'Malapit na ang voice chat 🎤'))));
+      return;
+    }
+    Widget? page;
+    if (which == 'mimi') page = MimiChatPage(lang: lang);
+    if (which == 'human') page = HumanChatPage(lang: lang);
+    if (which == 'admin' && isAdmin) page = const AdminPage();
+    final p = page;
+    if (p != null) Navigator.push(context, MaterialPageRoute(builder: (_) => p));
+  }
+
+  Widget featureButtons() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      alignment: WrapAlignment.center,
+      children: [
+        OutlinedButton(
+            onPressed: () => openFeature('mimi'),
+            child: Text(tx(lang, '💬 Chat with MIMI', '💬 MIMI-র সাথে চ্যাট', '💬 Chat kay MIMI'))),
+        OutlinedButton(
+            onPressed: () => openFeature('voice'),
+            child: Text(tx(lang, '🎤 Voice with MIMI', '🎤 MIMI-র সাথে ভয়েস', '🎤 Voice kay MIMI'))),
+        OutlinedButton(
+            onPressed: () => openFeature('human'),
+            child: Text(isAdmin
+                ? tx(lang, '💖 Chat with Fei', '💖 Fei-র সাথে চ্যাট', '💖 Chat kay Fei')
+                : tx(lang, '💖 Chat with Al-Amin', '💖 Al-Amin-র সাথে চ্যাট', '💖 Chat kay Al-Amin'))),
+        if (isAdmin)
+          OutlinedButton(onPressed: () => openFeature('admin'), child: const Text('🔧 Admin')),
+        if (loggedIn)
+          TextButton(
+              onPressed: () async {
+                await FirebaseAuth.instance.signOut();
+                if (mounted) setState(() {});
+              },
+              child: Text(tx(lang, 'Log out', 'লগআউট', 'Log out'))),
+      ],
+    );
+  }
   Face get face {
     if (sleeping) return Face.sleeping;
     if (temp != null) return temp!;
@@ -418,7 +483,9 @@ class _HomePageState extends State<HomePage>
                 ),
               ]),
             ),
-            const SizedBox(height: 12),
+                        const SizedBox(height: 12),
+            featureButtons(),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
