@@ -10,6 +10,7 @@ import 'mimi_chat.dart';
 import 'human_chat.dart';
 import 'admin_page.dart';
 import 'presence.dart';
+import 'sfx.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -157,7 +158,6 @@ class _HomePageState extends State<HomePage>
     if (state != AppLifecycleState.resumed) _save();
   }
 
-  // ---------- SAVE / LOAD ----------
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
     prefs = p;
@@ -228,6 +228,7 @@ class _HomePageState extends State<HomePage>
 
   void feed() {
     if (sleeping) return setState(() => msgKey = 'sleepingNow');
+    Sfx.play(Snd.feed);
     setState(() {
       fullness = _c(fullness + 25);
       energy = _c(energy + 15);
@@ -241,6 +242,7 @@ class _HomePageState extends State<HomePage>
   void play() {
     if (sleeping) return setState(() => msgKey = 'sleepingNow');
     if (energy < 10) return setState(() => msgKey = 'tired');
+    Sfx.play(Snd.play);
     setState(() {
       joy = _c(joy + 20);
       energy = _c(energy - 10);
@@ -252,6 +254,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void toggleSleep() {
+    Sfx.play(sleeping ? Snd.wake : Snd.sleep);
     setState(() {
       sleeping = !sleeping;
       temp = null;
@@ -268,21 +271,27 @@ class _HomePageState extends State<HomePage>
     setState(() {
       if (pokes >= 7) {
         joy = _c(joy - 3);
+        Sfx.play(Snd.angry);
         _show(Face.angry, 'angry', ms: 2500);
       } else if (pokes >= 4) {
+        Sfx.play(Snd.annoyed);
         _show(Face.annoyed, 'annoyed', ms: 2000);
-      } else if (fullness < 25) {
-        _show(Face.hungry, 'hungryMsg', ms: 1500);
-      } else if (energy < 20 || joy < 25) {
-        _show(Face.sad, 'sadMsg', ms: 1500);
       } else {
-        _show(Face.curious, 'curious', ms: 1200);
+        Sfx.play(Snd.poke);
+        if (fullness < 25) {
+          _show(Face.hungry, 'hungryMsg', ms: 1500);
+        } else if (energy < 20 || joy < 25) {
+          _show(Face.sad, 'sadMsg', ms: 1500);
+        } else {
+          _show(Face.curious, 'curious', ms: 1200);
+        }
       }
     });
   }
 
   void pet() {
     if (sleeping) return;
+    Sfx.play(Snd.shy);
     setState(() {
       joy = _c(joy + 3);
       _show(Face.shy, 'shy', ms: 2500);
@@ -333,7 +342,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  // ---------- লগইন ও ফিচার বাটন ----------
   bool get loggedIn => FirebaseAuth.instance.currentUser != null;
   bool get isAdmin =>
       (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase() ==
