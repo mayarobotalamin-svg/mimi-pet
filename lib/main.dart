@@ -9,9 +9,12 @@ import 'auth_page.dart';
 import 'mimi_chat.dart';
 import 'human_chat.dart';
 import 'admin_page.dart';
+import 'presence.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: firebaseOptions);
+  Presence.init();
   runApp(const MimiApp());
 }
 
@@ -167,11 +170,9 @@ class _HomePageState extends State<HomePage>
       final li = p.getInt('lang') ?? 0;
       lang = Lang.values[li.clamp(0, Lang.values.length - 1)];
 
-      // অ্যাপ বন্ধ থাকার সময়টা ধীরে হিসাব করা হয়
       final last = p.getInt('last');
       if (last != null) {
-        final mins =
-            (DateTime.now().millisecondsSinceEpoch - last) / 60000.0;
+        final mins = (DateTime.now().millisecondsSinceEpoch - last) / 60000.0;
         if (mins > 0) {
           fullness = _c(fullness - min(mins * 0.5, 50));
           if (sleeping) {
@@ -259,7 +260,6 @@ class _HomePageState extends State<HomePage>
     _save();
   }
 
-  // ট্যাপ: কৌতূহল -> বিরক্ত -> রাগ (তাড়াতাড়ি বারবার ট্যাপ করলে)
   void poke() {
     if (sleeping) return;
     pokes++;
@@ -281,7 +281,6 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  // দীর্ঘক্ষণ চেপে ধরে আদর করলে লজ্জা পায়
   void pet() {
     if (sleeping) return;
     setState(() {
@@ -333,9 +332,12 @@ class _HomePageState extends State<HomePage>
       ),
     );
   }
+
+  // ---------- লগইন ও ফিচার বাটন ----------
   bool get loggedIn => FirebaseAuth.instance.currentUser != null;
   bool get isAdmin =>
-      (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase() == adminEmail;
+      (FirebaseAuth.instance.currentUser?.email ?? '').toLowerCase() ==
+      adminEmail;
 
   Future<void> openFeature(String which) async {
     if (FirebaseAuth.instance.currentUser == null) {
@@ -348,7 +350,10 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
     if (which == 'voice') {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(tx(lang, 'Voice chat is coming soon 🎤', 'ভয়েস চ্যাট শীঘ্রই আসছে 🎤',
+          content: Text(tx(
+              lang,
+              'Voice chat is coming soon 🎤',
+              'ভয়েস চ্যাট শীঘ্রই আসছে 🎤',
               'Malapit na ang voice chat 🎤'))));
       return;
     }
@@ -357,7 +362,9 @@ class _HomePageState extends State<HomePage>
     if (which == 'human') page = HumanChatPage(lang: lang);
     if (which == 'admin' && isAdmin) page = const AdminPage();
     final p = page;
-    if (p != null) Navigator.push(context, MaterialPageRoute(builder: (_) => p));
+    if (p != null) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => p));
+    }
   }
 
   Widget featureButtons() {
@@ -368,17 +375,23 @@ class _HomePageState extends State<HomePage>
       children: [
         OutlinedButton(
             onPressed: () => openFeature('mimi'),
-            child: Text(tx(lang, '💬 Chat with MIMI', '💬 MIMI-র সাথে চ্যাট', '💬 Chat kay MIMI'))),
+            child: Text(tx(lang, '💬 Chat with MIMI', '💬 MIMI-র সাথে চ্যাট',
+                '💬 Chat kay MIMI'))),
         OutlinedButton(
             onPressed: () => openFeature('voice'),
-            child: Text(tx(lang, '🎤 Voice with MIMI', '🎤 MIMI-র সাথে ভয়েস', '🎤 Voice kay MIMI'))),
+            child: Text(tx(lang, '🎤 Voice with MIMI', '🎤 MIMI-র সাথে ভয়েস',
+                '🎤 Voice kay MIMI'))),
         OutlinedButton(
             onPressed: () => openFeature('human'),
             child: Text(isAdmin
-                ? tx(lang, '💖 Chat with Fei', '💖 Fei-র সাথে চ্যাট', '💖 Chat kay Fei')
-                : tx(lang, '💖 Chat with Al-Amin', '💖 Al-Amin-র সাথে চ্যাট', '💖 Chat kay Al-Amin'))),
+                ? tx(lang, '💖 Chat with Fei', '💖 Fei-র সাথে চ্যাট',
+                    '💖 Chat kay Fei')
+                : tx(lang, '💖 Chat with Al-Amin', '💖 Al-Amin-র সাথে চ্যাট',
+                    '💖 Chat kay Al-Amin'))),
         if (isAdmin)
-          OutlinedButton(onPressed: () => openFeature('admin'), child: const Text('🔧 Admin')),
+          OutlinedButton(
+              onPressed: () => openFeature('admin'),
+              child: const Text('🔧 Admin')),
         if (loggedIn)
           TextButton(
               onPressed: () async {
@@ -389,6 +402,7 @@ class _HomePageState extends State<HomePage>
       ],
     );
   }
+
   Face get face {
     if (sleeping) return Face.sleeping;
     if (temp != null) return temp!;
@@ -398,7 +412,6 @@ class _HomePageState extends State<HomePage>
     return Face.normal;
   }
 
-  // ছোট্ট স্ট্যাট বার
   Widget mini(String icon, double v, Color color) => Padding(
         padding: const EdgeInsets.only(bottom: 5),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -462,7 +475,8 @@ class _HomePageState extends State<HomePage>
                         return Transform.translate(
                           offset: Offset(0, bob + hop),
                           child: CustomPaint(
-                              size: const Size(double.infinity, double.infinity),
+                              size:
+                                  const Size(double.infinity, double.infinity),
                               painter: MimiPainter(face)),
                         );
                       },
@@ -483,7 +497,7 @@ class _HomePageState extends State<HomePage>
                 ),
               ]),
             ),
-                        const SizedBox(height: 12),
+            const SizedBox(height: 12),
             featureButtons(),
             const SizedBox(height: 8),
             Row(
@@ -534,7 +548,6 @@ class MimiPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4);
 
-    // গাল
     Color cheekColor = const Color(0x66FF4F8B);
     double cheekR = 0.16;
     if (face == Face.shy) {
@@ -569,7 +582,6 @@ class MimiPainter extends CustomPainter {
     final fill = Paint()..color = dark;
     final white = Paint()..color = Colors.white;
 
-    // চোখ
     for (final d in [-1, 1]) {
       final e = Offset(cx + d * r * 0.38, cy - r * 0.1);
       final rect = Rect.fromCenter(center: e, width: r * 0.3, height: r * 0.22);
@@ -614,7 +626,6 @@ class MimiPainter extends CustomPainter {
       }
     }
 
-    // মুখ
     final m = Offset(cx, cy + r * 0.32);
     switch (face) {
       case Face.happy:
@@ -664,9 +675,13 @@ class MimiPainter extends CustomPainter {
         break;
       case Face.shy:
         final w = Rect.fromCenter(
-            center: m.translate(-r * 0.05, 0), width: r * 0.1, height: r * 0.08);
+            center: m.translate(-r * 0.05, 0),
+            width: r * 0.1,
+            height: r * 0.08);
         final w2 = Rect.fromCenter(
-            center: m.translate(r * 0.05, 0), width: r * 0.1, height: r * 0.08);
+            center: m.translate(r * 0.05, 0),
+            width: r * 0.1,
+            height: r * 0.08);
         c.drawArc(w, 0, pi, false, line);
         c.drawArc(w2, 0, pi, false, line);
         break;
