@@ -10,12 +10,14 @@ import 'mimi_chat.dart';
 import 'human_chat.dart';
 import 'admin_page.dart';
 import 'presence.dart';
+import 'call_service.dart';
 import 'sfx.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: firebaseOptions);
   Presence.init();
+    CallService.init();
   runApp(const MimiApp());
 }
 
@@ -24,6 +26,7 @@ class MimiApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'MIMI',
+            navigatorKey: callNavKey,
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
