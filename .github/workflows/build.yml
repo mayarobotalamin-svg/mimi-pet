@@ -31,6 +31,21 @@ jobs:
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' android/app/build.gradle || true
 
+      - name: Disable lint vital check (lint crashes on Firebase plugins)
+        run: |
+          mkdir -p ~/.gradle
+          echo "android.lintOptions.checkReleaseBuilds=false" >> android/gradle.properties
+          cat >> android/build.gradle.kts <<'EOF'
+
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital") || name.startsWith("lintAnalyze")) {
+                      enabled = false
+                  }
+              }
+          }
+          EOF
+
       - run: flutter pub get
       - run: flutter build apk --release
 
