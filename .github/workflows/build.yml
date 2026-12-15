@@ -23,8 +23,13 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --project-name mimi_pet --org com.mimi .
 
-      - name: Allow internet (needed for AI chat later)
+      - name: Allow internet
         run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+
+      - name: Set minSdk for Firebase
+        run: |
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' android/app/build.gradle || true
 
       - run: flutter pub get
       - run: flutter build apk --release
