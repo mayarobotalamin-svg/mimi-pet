@@ -3,18 +3,49 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
 
 void showPhoto(BuildContext context, Uint8List bytes) {
   Navigator.push(
     context,
-    MaterialPageRoute(
-      builder: (_) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
-        body: Center(child: InteractiveViewer(child: Image.memory(bytes))),
-      ),
-    ),
+    MaterialPageRoute(builder: (_) => _PhotoViewer(bytes: bytes)),
   );
+}
+
+class _PhotoViewer extends StatelessWidget {
+  final Uint8List bytes;
+  const _PhotoViewer({required this.bytes});
+
+  Future<void> _save(BuildContext context) async {
+    final m = ScaffoldMessenger.of(context);
+    try {
+      if (!await Gal.hasAccess()) await Gal.requestAccess();
+      await Gal.putImageBytes(bytes);
+      m.showSnackBar(const SnackBar(
+          content: Text('Saved to gallery ✅ / গ্যালারিতে সেভ হয়েছে')));
+    } catch (e) {
+      m.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Save',
+            icon: const Icon(Icons.download),
+            onPressed: () => _save(context),
+          ),
+        ],
+      ),
+      body: Center(child: InteractiveViewer(child: Image.memory(bytes))),
+    );
+  }
 }
 
 class VoiceBubble extends StatefulWidget {
