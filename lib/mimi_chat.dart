@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'firebase_config.dart';
 import 'main.dart';
+import 'sfx.dart';
+import 'typing_dots.dart';
 
 class Msg {
-  final String role; // user / assistant
+  final String role;
   final String text;
   final String? photo;
   final bool err;
@@ -61,6 +63,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
     final text = ctrl.text.trim();
     if (text.isEmpty || busy) return;
     ctrl.clear();
+    Sfx.play(Snd.send);
     setState(() {
       msgs.add(Msg('user', text));
       busy = true;
@@ -75,7 +78,14 @@ class _MimiChatPageState extends State<MimiChatPage> {
       final res = await http.post(Uri.parse(workerUrl),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({'idToken': token, 'messages': history, 'lang': l.name}));
-      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      final raw = utf8.decode(res.bodyBytes);
+      Map<String, dynamic> data;
+      try {
+        data = jsonDecode(raw) as Map<String, dynamic>;
+      } catch (_) {
+        throw 'Server replied with non-JSON (status ${res.statusCode}): '
+            '${raw.length > 80 ? raw.substring(0, 80) : raw}';
+      }
       if (res.statusCode != 200) throw (data['error'] ?? 'Error ${res.statusCode}');
       var reply = (data['reply'] as String?) ?? '';
       final wantPhoto = reply.contains('[[CREATOR_PHOTO]]');
@@ -83,6 +93,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
       String? photo;
       if (wantPhoto) photo = await _loadPhoto();
       if (!mounted) return;
+      Sfx.play(Snd.receive);
       setState(() => msgs.add(Msg('assistant', reply, photo: photo)));
     } catch (e) {
       if (!mounted) return;
@@ -137,12 +148,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
               padding: const EdgeInsets.all(12),
               children: [
                 for (final m in msgs) bubble(m),
-                if (busy)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(tx(l, 'MIMI is typing...', 'MIMI লিখছে...', 'Nagta-type si MIMI...'),
-                        style: const TextStyle(color: Colors.black45)),
-                  ),
+                if (busy) const Align(alignment: Alignment.centerLeft, child: TypingBubble()),
               ],
             ),
           ),
