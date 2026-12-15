@@ -1,19 +1,48 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_config.dart';
 import 'main.dart';
+import 'media_widgets.dart';
+import 'rich_text.dart';
 import 'sfx.dart';
 import 'typing_dots.dart';
 
 class Msg {
   final String role;
   final String text;
-  final String? photo;
+  final bool photo;
   final bool err;
-  Msg(this.role, this.text, {this.photo, this.err = false});
+  Msg(this.role, this.text, {this.photo = false, this.err = false});
+  Map<String, dynamic> toJson() => {'r': role, 't': text, 'p': photo};
+  static Msg fromJson(Map<String, dynamic> j) =>
+      Msg('${j['r']}', '${j['t']}', photo: j['p'] == true);
+}
+
+class Conv {
+  String id;
+  String title;
+  int updated;
+  List<Msg> msgs;
+  Conv(this.id, this.title, this.updated, this.msgs);
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'u': updated,
+        'm': msgs.where((m) => !m.err).map((m) => m.toJson()).toList(),
+      };
+  static Conv fromJson(Map<String, dynamic> j) => Conv(
+        '${j['id']}',
+        '${j['title']}',
+        (j['u'] as num?)?.toInt() ?? 0,
+        ((j['m'] as List?) ?? [])
+            .map((e) => Msg.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
 }
 
 class MimiChatPage extends StatefulWidget {
@@ -24,20 +53,69 @@ class MimiChatPage extends StatefulWidget {
 }
 
 class _MimiChatPageState extends State<MimiChatPage> {
-  final msgs = <Msg>[];
   final ctrl = TextEditingController();
   final scroll = ScrollController();
-  bool busy = false;
+  final List<Conv> convs = [];
+  late Conv current;
+  String? busyId;
+  SharedPreferences? prefs;
+  Uint8List? photoBytes;
+  bool photoTried = false;
   Lang get l => widget.lang;
+
+  String get _key => 'mimi_hist_${FirebaseAuth.instance.currentUser?.uid ?? 'x'}';
+
+  Msg _greeting() {
+    final n = FirebaseAuth.instance.currentUser?.displayName ?? '';
+    return Msg(
+        'assistant',
+        tx(l, 'Hi $n! I\'m MIMI 🌸 Let\'s chat!', 'হাই $n! আমি MIMI 🌸 চলো গল্প করি!',
+            'Hi $n! Ako si MIMI 🌸 Kwentuhan tayo!'));
+  }
+
+  Conv _newConv() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return Conv('$now', '', now, [_greeting()]);
+  }
 
   @override
   void initState() {
     super.initState();
-    final n = FirebaseAuth.instance.currentUser?.displayName ?? '';
-    msgs.add(Msg(
-        'assistant',
-        tx(l, 'Hi $n! I\'m MIMI 🌸 Let\'s chat!', 'হাই $n! আমি MIMI 🌸 চলো গল্প করি!',
-            'Hi $n! Ako si MIMI 🌸 Kwentuhan tayo!')));
+    current = _newConv();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    prefs = p;
+    final raw = p.getString(_key);
+    if (raw == null) return;
+    try {
+      final list = (jsonDecode(raw) as List)
+          .map((e) => Conv.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      for (final c in list) {
+        if (!convs.any((x) => x.id == c.id)) convs.add(c);
+      }
+      convs.sort((a, b) => b.updated.compareTo(a.updated));
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _persist() async {
+    convs.sort((a, b) => b.updated.compareTo(a.updated));
+    while (convs.length > 50) {
+      convs.removeLast();
+    }
+    final p = prefs ??= await SharedPreferences.getInstance();
+    await p.setString(_key, jsonEncode(convs.map((c) => c.toJson()).toList()));
   }
 
   void _down() {
@@ -49,29 +127,71 @@ class _MimiChatPageState extends State<MimiChatPage> {
     });
   }
 
-  Future<String?> _loadPhoto() async {
+  Future<void> _ensurePhoto() async {
+    if (photoBytes != null || photoTried) return;
+    photoTried = true;
     try {
       final s = await FirebaseFirestore.instance.collection('config').doc('mimi').get();
       final p = s.data()?['creatorPhoto'] as String?;
-      return (p == null || p.isEmpty) ? null : p;
-    } catch (_) {
-      return null;
-    }
+      if (p != null && p.isNotEmpty) photoBytes = base64Decode(p);
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  void _newChat() {
+    setState(() => current = _newConv());
+    _down();
+  }
+
+  void _open(Conv c) {
+    setState(() => current = c);
+    Navigator.pop(context);
+    _down();
+  }
+
+  Future<void> _delete(Conv c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tx(l, 'Delete this chat?', 'এই চ্যাট মুছবেন?', 'Burahin ang chat na ito?')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tx(l, 'Cancel', 'বাতিল', 'Kanselahin'))),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tx(l, 'Delete', 'মুছুন', 'Burahin'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() {
+      convs.removeWhere((x) => x.id == c.id);
+      if (current.id == c.id) current = _newConv();
+    });
+    _persist();
   }
 
   Future<void> send() async {
     final text = ctrl.text.trim();
-    if (text.isEmpty || busy) return;
+    if (text.isEmpty || busyId != null) return;
     ctrl.clear();
     Sfx.play(Snd.send);
+    final conv = current;
     setState(() {
-      msgs.add(Msg('user', text));
-      busy = true;
+      conv.msgs.add(Msg('user', text));
+      if (conv.title.isEmpty) {
+        conv.title = text.length > 30 ? '${text.substring(0, 30)}…' : text;
+      }
+      conv.updated = DateTime.now().millisecondsSinceEpoch;
+      if (!convs.contains(conv)) convs.insert(0, conv);
+      busyId = conv.id;
     });
+    _persist();
     _down();
     try {
       final token = await FirebaseAuth.instance.currentUser!.getIdToken();
-      final history = msgs
+      final history = conv.msgs
           .where((m) => !m.err)
           .map((m) => {'role': m.role, 'content': m.text})
           .toList();
@@ -90,25 +210,31 @@ class _MimiChatPageState extends State<MimiChatPage> {
       var reply = (data['reply'] as String?) ?? '';
       final wantPhoto = reply.contains('[[CREATOR_PHOTO]]');
       reply = reply.replaceAll('[[CREATOR_PHOTO]]', '').trim();
-      String? photo;
-      if (wantPhoto) photo = await _loadPhoto();
-      if (!mounted) return;
+      if (wantPhoto) {
+        photoBytes = null;
+        photoTried = false;
+        await _ensurePhoto();
+      }
       Sfx.play(Snd.receive);
-      setState(() => msgs.add(Msg('assistant', reply, photo: photo)));
+      conv.msgs.add(Msg('assistant', reply, photo: wantPhoto && photoBytes != null));
     } catch (e) {
-      if (!mounted) return;
-      setState(() => msgs.add(Msg(
+      conv.msgs.add(Msg(
           'assistant',
           tx(l, 'Oops, I couldn\'t connect 😢 ($e)', 'ইশ, কানেক্ট হতে পারছি না 😢 ($e)',
               'Naku, hindi ako makakonekta 😢 ($e)'),
-          err: true)));
+          err: true));
     }
-    if (mounted) setState(() => busy = false);
+    conv.updated = DateTime.now().millisecondsSinceEpoch;
+    if (mounted) setState(() => busyId = null);
+    _persist();
     _down();
   }
 
   Widget bubble(Msg m) {
     final me = m.role == 'user';
+    if (m.photo && photoBytes == null && !photoTried) {
+      Future.microtask(_ensurePhoto);
+    }
     return Align(
       alignment: me ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -120,13 +246,16 @@ class _MimiChatPageState extends State<MimiChatPage> {
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (m.text.isNotEmpty) Text(m.text, style: const TextStyle(fontSize: 16)),
-          if (m.photo != null)
+          if (m.text.isNotEmpty) LinkText(m.text, style: const TextStyle(fontSize: 16)),
+          if (m.photo && photoBytes != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.memory(base64Decode(m.photo!), width: 220, fit: BoxFit.cover),
+              child: GestureDetector(
+                onTap: () => showPhoto(context, photoBytes!),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(photoBytes!, width: 220, fit: BoxFit.cover),
+                ),
               ),
             ),
         ]),
@@ -134,12 +263,84 @@ class _MimiChatPageState extends State<MimiChatPage> {
     );
   }
 
+  String _date(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${d.day}/${d.month}/${d.year}';
+  }
+
+  Widget drawer() {
+    final list = [...convs]..sort((a, b) => b.updated.compareTo(a.updated));
+    return Drawer(
+      backgroundColor: const Color(0xFFFFF0F6),
+      child: SafeArea(
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _newChat();
+                },
+                icon: const Icon(Icons.add),
+                label: Text(tx(l, 'New chat', 'নতুন চ্যাট', 'Bagong chat')),
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(tx(l, 'History', 'ইতিহাস', 'Kasaysayan'),
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFD9446F))),
+            ),
+          ),
+          Expanded(
+            child: list.isEmpty
+                ? Center(
+                    child: Text(tx(l, 'No chats yet', 'এখনো কোনো চ্যাট নেই', 'Wala pang chat'),
+                        style: const TextStyle(color: Colors.black45)))
+                : ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (_, i) {
+                      final c = list[i];
+                      return ListTile(
+                        selected: c.id == current.id,
+                        selectedTileColor: const Color(0xFFFFD0E1),
+                        title: Text(c.title.isEmpty ? '...' : c.title,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(_date(c.updated), style: const TextStyle(fontSize: 12)),
+                        onTap: () => _open(c),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: () => _delete(c),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final busyHere = busyId == current.id;
     return Scaffold(
+      drawer: drawer(),
       appBar: AppBar(
-          title: Text(tx(l, 'Chat with MIMI 🌸', 'MIMI-র সাথে চ্যাট 🌸', 'Chat kay MIMI 🌸')),
-          backgroundColor: Colors.transparent),
+        title: Text(tx(l, 'Chat with MIMI 🌸', 'MIMI-র সাথে চ্যাট 🌸', 'Chat kay MIMI 🌸')),
+        backgroundColor: Colors.transparent,
+        actions: [
+          IconButton(
+            tooltip: tx(l, 'New chat', 'নতুন চ্যাট', 'Bagong chat'),
+            icon: const Icon(Icons.add_comment_outlined),
+            onPressed: _newChat,
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Column(children: [
           Expanded(
@@ -147,8 +348,9 @@ class _MimiChatPageState extends State<MimiChatPage> {
               controller: scroll,
               padding: const EdgeInsets.all(12),
               children: [
-                for (final m in msgs) bubble(m),
-                if (busy) const Align(alignment: Alignment.centerLeft, child: TypingBubble()),
+                for (final m in current.msgs) bubble(m),
+                if (busyHere)
+                  const Align(alignment: Alignment.centerLeft, child: TypingBubble()),
               ],
             ),
           ),
@@ -169,7 +371,8 @@ class _MimiChatPageState extends State<MimiChatPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filled(onPressed: busy ? null : send, icon: const Icon(Icons.send)),
+              IconButton.filled(
+                  onPressed: busyId != null ? null : send, icon: const Icon(Icons.send)),
             ]),
           ),
         ]),
