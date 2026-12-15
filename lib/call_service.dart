@@ -4,7 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'presence.dart';
-import 'sfx.dart';
+import 'ringtone.dart';
 
 final GlobalKey<NavigatorState> callNavKey = GlobalKey<NavigatorState>();
 
@@ -62,15 +62,14 @@ class IncomingCallPage extends StatefulWidget {
 }
 
 class _IncomingCallPageState extends State<IncomingCallPage> {
-  Timer? ring, timeout;
+  Timer? timeout;
   StreamSubscription? sub;
   bool accepted = false, closed = false;
 
   @override
   void initState() {
     super.initState();
-    Sfx.play(Snd.receive);
-    ring = Timer.periodic(const Duration(seconds: 2), (_) => Sfx.play(Snd.receive));
+    Ringtone.startIncoming();
     timeout = Timer(const Duration(seconds: 45), _close);
     sub = _callRef.snapshots().listen((s) {
       if (s.data()?['state'] != 'ringing') _close();
@@ -79,7 +78,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
 
   @override
   void dispose() {
-    ring?.cancel();
+    Ringtone.stop();
     timeout?.cancel();
     sub?.cancel();
     super.dispose();
@@ -94,7 +93,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
   void _accept() {
     if (closed) return;
     accepted = true;
-    ring?.cancel();
+    Ringtone.stop();
     Navigator.pushReplacement(
         context,
         MaterialPageRoute(
@@ -191,6 +190,7 @@ class _CallPageState extends State<CallPage> {
 
   @override
   void dispose() {
+    Ringtone.stop();
     _tick?.cancel();
     _ringTimeout?.cancel();
     _callSub?.cancel();
@@ -292,6 +292,7 @@ class _CallPageState extends State<CallPage> {
           'ts': FieldValue.serverTimestamp(),
         });
         if (mounted) setState(() => status = 'Ringing...');
+        Ringtone.startRingback();
         _ringTimeout = Timer(const Duration(seconds: 45), () {
           if (!connected) _end(msg: 'No answer');
         });
@@ -345,6 +346,7 @@ class _CallPageState extends State<CallPage> {
         }
         pending.clear();
         _ringTimeout?.cancel();
+        Ringtone.stop();
         if (mounted) setState(() => status = 'Connecting...');
       } catch (e) {
         _end(msg: 'Call error: $e');
@@ -353,6 +355,7 @@ class _CallPageState extends State<CallPage> {
   }
 
   void _onConnected() {
+    Ringtone.stop();
     if (connected || closed) return;
     connected = true;
     _ringTimeout?.cancel();
@@ -363,6 +366,7 @@ class _CallPageState extends State<CallPage> {
   }
 
   Future<void> _end({String? msg, bool notify = true}) async {
+    Ringtone.stop();
     if (closed) return;
     closed = true;
     _tick?.cancel();
