@@ -2,7 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 
-enum Snd { feed, play, sleep, wake, poke, annoyed, angry, shy, send, receive }
+enum Snd { feed, play, sleep, wake, poke, annoyed, angry, shy, send, receive, birthday }
 
 class _N {
   final double f0, f1;
@@ -47,6 +47,11 @@ class Sfx {
         return const [_N(600, 900, 70, 0.45)];
       case Snd.receive:
         return const [_N(880, 880, 90, 0.5), _N(1175, 1175, 150, 0.5)];
+      case Snd.birthday:
+        return const [
+          _N(392, 392, 170, 0.5), _N(0, 0, 30), _N(392, 392, 110, 0.5), _N(440, 440, 300, 0.5),
+          _N(392, 392, 300, 0.5), _N(523, 523, 300, 0.5), _N(494, 494, 560, 0.5),
+        ];
     }
   }
 
