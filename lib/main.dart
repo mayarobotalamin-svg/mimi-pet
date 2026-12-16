@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'firebase_config.dart';
 import 'auth_page.dart';
 import 'mimi_chat.dart';
@@ -110,6 +112,7 @@ const Map<Lang, Map<String, String>> strings = {
     'greetNight': "It's night time... 🌙 I'm getting sleepy",
     'sleepyHint': 'Yaaawn... I am sleepy 🥱 Put me to bed?',
     'bday': 'Happy Birthday, Fei! 🎂🎉💖',
+    'bdayBtn': '🎂 Play birthday song',
     'feed': '🍓 Feed',
     'play': '🎾 Play',
     'sleep': '🌙 Sleep',
@@ -137,6 +140,7 @@ const Map<Lang, Map<String, String>> strings = {
     'greetNight': 'রাত হয়ে গেছে... 🌙 আমার ঘুম পাচ্ছে',
     'sleepyHint': 'আ-আ-আ... ঘুম পাচ্ছে 🥱 আমাকে ঘুম পাড়াবে?',
     'bday': 'শুভ জন্মদিন, Fei! 🎂🎉💖',
+    'bdayBtn': '🎂 জন্মদিনের গান বাজাও',
     'feed': '🍓 খাওয়াও',
     'play': '🎾 খেলো',
     'sleep': '🌙 ঘুমাও',
@@ -164,6 +168,7 @@ const Map<Lang, Map<String, String>> strings = {
     'greetNight': 'Gabi na... 🌙 inaantok na ako',
     'sleepyHint': 'Haaay... inaantok na ako 🥱 Patulugin mo na ako?',
     'bday': 'Maligayang kaarawan, Fei! 🎂🎉💖',
+    'bdayBtn': '🎂 I-play ang birthday song',
     'feed': '🍓 Pakainin',
     'play': '🎾 Laro',
     'sleep': '🌙 Tulog',
@@ -172,6 +177,61 @@ const Map<Lang, Map<String, String>> strings = {
     'language': 'Wika',
   },
 };
+
+// ---------------- জন্মদিনের বড় ভিডিও প্লেয়ার ----------------
+class BdayPlayerDialog extends StatefulWidget {
+  final String videoId;
+  const BdayPlayerDialog({super.key, required this.videoId});
+  @override
+  State<BdayPlayerDialog> createState() => _BdayPlayerDialogState();
+}
+
+class _BdayPlayerDialogState extends State<BdayPlayerDialog> {
+  late final YoutubePlayerController yt = YoutubePlayerController.fromVideoId(
+    videoId: widget.videoId,
+    autoPlay: true,
+    params: const YoutubePlayerParams(
+      showControls: true,
+      showFullscreenButton: true,
+      mute: false,
+      origin: 'https://www.youtube-nocookie.com',
+    ),
+  );
+
+  @override
+  void dispose() {
+    yt.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.all(8),
+      backgroundColor: Colors.black,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+          child: Row(children: [
+            const Expanded(
+              child: Text('🎂 Happy Birthday 🎉',
+                  style: TextStyle(color: Colors.white, fontSize: 16)),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, color: Colors.white),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ]),
+        ),
+        ClipRRect(
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
+          child: YoutubePlayer(controller: yt, aspectRatio: 16 / 9),
+        ),
+      ]),
+    );
+  }
+}
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -264,7 +324,46 @@ class _HomePageState extends State<HomePage>
       msgKey = isBirthday ? 'bday' : greetKey(currentPeriod);
     });
     _syncDay();
-    if (isBirthday) Sfx.play(Snd.birthday);
+    // লগইন থাকলে জন্মদিনের লিংক ফোনে জমিয়ে রাখি
+    if (loggedIn) _bdayLink();
+    if (isBirthday) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _bdayShow());
+    }
+  }
+
+  // ---------- জন্মদিনের গান ----------
+  Future<String?> _bdayLink() async {
+    final p = prefs ?? await SharedPreferences.getInstance();
+    prefs = p;
+    if (loggedIn) {
+      try {
+        final s = await FirebaseFirestore.instance.collection('config').doc('mimi').get();
+        final songs = parseSongs((s.data()?['songs'] as String?) ?? '');
+        for (final x in songs) {
+          if (x.name.toLowerCase().contains('birthday')) {
+            await p.setString('bdayLink', x.url);
+            return x.url;
+          }
+        }
+        await p.remove('bdayLink');
+        return null;
+      } catch (_) {}
+    }
+    return p.getString('bdayLink');
+  }
+
+  Future<void> _bdayShow() async {
+    final link = await _bdayLink();
+    final id = link == null ? null : youtubeId(link);
+    if (!mounted) return;
+    if (id == null) {
+      Sfx.play(Snd.birthday);
+      return;
+    }
+    await showDialog(
+      context: context,
+      builder: (_) => BdayPlayerDialog(videoId: id),
+    );
   }
 
   void _save() {
@@ -457,6 +556,7 @@ class _HomePageState extends State<HomePage>
       if (!mounted) return;
       setState(() {});
       if (ok != true) return;
+      _bdayLink();
     }
     if (!mounted) return;
     if (which == 'voice') {
@@ -598,6 +698,15 @@ class _HomePageState extends State<HomePage>
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 16, color: Colors.black87)),
                 ),
+                if (bday)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: FilledButton.icon(
+                      onPressed: _bdayShow,
+                      icon: const Icon(Icons.cake),
+                      label: Text(t('bdayBtn')),
+                    ),
+                  ),
                 Expanded(
                   child: Stack(children: [
                     Positioned.fill(
@@ -935,7 +1044,6 @@ class MimiPainter extends CustomPainter {
             0, pi, false, line);
     }
 
-    // জন্মদিনের পার্টি টুপি
     if (party) {
       final base = cy - r * 0.93;
       final hat = Path()
