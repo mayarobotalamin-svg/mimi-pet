@@ -14,6 +14,10 @@ import 'call_service.dart';
 import 'notify.dart';
 import 'sfx.dart';
 
+// ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
+bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
+Period? forcePeriod = null; // যেমন: Period.night
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: firebaseOptions);
@@ -44,6 +48,41 @@ enum Face { normal, happy, sleeping, sad, hungry, curious, annoyed, angry, shy }
 
 enum Lang { en, bn, fil }
 
+enum Period { morning, noon, evening, night }
+
+Period periodOf(int h) {
+  if (h >= 5 && h < 11) return Period.morning;
+  if (h >= 11 && h < 16) return Period.noon;
+  if (h >= 16 && h < 19) return Period.evening;
+  return Period.night;
+}
+
+String greetKey(Period p) {
+  switch (p) {
+    case Period.morning:
+      return 'greetMorning';
+    case Period.noon:
+      return 'greetNoon';
+    case Period.evening:
+      return 'greetEvening';
+    case Period.night:
+      return 'greetNight';
+  }
+}
+
+List<Color> bgColors(Period p) {
+  switch (p) {
+    case Period.morning:
+      return const [Color(0xFFFFE0EC), Color(0xFFFFF3D6)];
+    case Period.noon:
+      return const [Color(0xFFCDEBFF), Color(0xFFFFF0F6)];
+    case Period.evening:
+      return const [Color(0xFFFF9E80), Color(0xFFFFE0EC)];
+    case Period.night:
+      return const [Color(0xFF1B1B3A), Color(0xFF4A3466)];
+  }
+}
+
 const Map<Lang, String> langNames = {
   Lang.en: 'English',
   Lang.bn: 'বাংলা',
@@ -65,6 +104,12 @@ const Map<Lang, Map<String, String>> strings = {
     'shy': "Hehe... you're making me blush 😳",
     'sadMsg': "I'm feeling sad... 🥺",
     'hungryMsg': "I'm hungry... 🍽️",
+    'greetMorning': "Good morning! ☀️ Let's have a lovely day!",
+    'greetNoon': 'Good afternoon! 🌤️ Have you eaten yet?',
+    'greetEvening': 'Good evening! 🌇 What a pretty sunset!',
+    'greetNight': "It's night time... 🌙 I'm getting sleepy",
+    'sleepyHint': 'Yaaawn... I am sleepy 🥱 Put me to bed?',
+    'bday': 'Happy Birthday, Fei! 🎂🎉💖',
     'feed': '🍓 Feed',
     'play': '🎾 Play',
     'sleep': '🌙 Sleep',
@@ -86,6 +131,12 @@ const Map<Lang, Map<String, String>> strings = {
     'shy': 'ইশ্‌, লজ্জা লাগছে... 😳',
     'sadMsg': 'আমার মন খারাপ... 🥺',
     'hungryMsg': 'আমার খিদে পেয়েছে... 🍽️',
+    'greetMorning': 'সুপ্রভাত! ☀️ আজকের দিনটা সুন্দর হোক!',
+    'greetNoon': 'শুভ দুপুর! 🌤️ খেয়েছ তো?',
+    'greetEvening': 'শুভ সন্ধ্যা! 🌇 সূর্যাস্তটা কী সুন্দর!',
+    'greetNight': 'রাত হয়ে গেছে... 🌙 আমার ঘুম পাচ্ছে',
+    'sleepyHint': 'আ-আ-আ... ঘুম পাচ্ছে 🥱 আমাকে ঘুম পাড়াবে?',
+    'bday': 'শুভ জন্মদিন, Fei! 🎂🎉💖',
     'feed': '🍓 খাওয়াও',
     'play': '🎾 খেলো',
     'sleep': '🌙 ঘুমাও',
@@ -107,6 +158,12 @@ const Map<Lang, Map<String, String>> strings = {
     'shy': 'Hihi... nahihiya ako 😳',
     'sadMsg': 'Malungkot ako... 🥺',
     'hungryMsg': 'Gutom na ako... 🍽️',
+    'greetMorning': 'Magandang umaga! ☀️ Sana maganda ang araw mo!',
+    'greetNoon': 'Magandang tanghali! 🌤️ Kumain ka na ba?',
+    'greetEvening': 'Magandang hapon! 🌇 Ang ganda ng paglubog ng araw!',
+    'greetNight': 'Gabi na... 🌙 inaantok na ako',
+    'sleepyHint': 'Haaay... inaantok na ako 🥱 Patulugin mo na ako?',
+    'bday': 'Maligayang kaarawan, Fei! 🎂🎉💖',
     'feed': '🍓 Pakainin',
     'play': '🎾 Laro',
     'sleep': '🌙 Tulog',
@@ -130,6 +187,8 @@ class _HomePageState extends State<HomePage>
   Face? temp;
   String msgKey = 'hi';
   int pokes = 0;
+  int _ticks = 0;
+  Period? _lastPeriod;
   SharedPreferences? prefs;
   Timer? tick, tempTimer, pokeTimer;
   late final AnimationController idle =
@@ -137,8 +196,18 @@ class _HomePageState extends State<HomePage>
         ..repeat();
   late final AnimationController jump = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 600));
+  late final AnimationController confetti =
+      AnimationController(vsync: this, duration: const Duration(seconds: 5));
 
   String t(String k) => strings[lang]![k]!;
+
+  Period get currentPeriod => forcePeriod ?? periodOf(DateTime.now().hour);
+
+  bool get isBirthday {
+    if (forceBirthday) return true;
+    final n = DateTime.now();
+    return n.month == 5 && n.day == 31;
+  }
 
   @override
   void initState() {
@@ -156,6 +225,7 @@ class _HomePageState extends State<HomePage>
     pokeTimer?.cancel();
     idle.dispose();
     jump.dispose();
+    confetti.dispose();
     super.dispose();
   }
 
@@ -190,7 +260,11 @@ class _HomePageState extends State<HomePage>
           }
         }
       }
+      _lastPeriod = currentPeriod;
+      msgKey = isBirthday ? 'bday' : greetKey(currentPeriod);
     });
+    _syncDay();
+    if (isBirthday) Sfx.play(Snd.birthday);
   }
 
   void _save() {
@@ -206,9 +280,21 @@ class _HomePageState extends State<HomePage>
 
   double _c(double v) => v.clamp(0, 100).toDouble();
 
+  void _syncDay() {
+    if (isBirthday) {
+      if (!confetti.isAnimating) confetti.repeat();
+    } else if (confetti.isAnimating) {
+      confetti.stop();
+    }
+  }
+
   void _decay() {
+    _ticks++;
+    final p = currentPeriod;
     setState(() {
-      fullness = _c(fullness - (sleeping ? 0.5 : 1));
+      fullness = _c(fullness -
+          (sleeping ? 0.5 : 1) -
+          (!sleeping && p == Period.noon ? 0.4 : 0));
       if (sleeping) {
         energy = _c(energy + 4);
         if (energy >= 100) {
@@ -216,10 +302,21 @@ class _HomePageState extends State<HomePage>
           msgKey = 'wake';
         }
       } else {
-        energy = _c(energy - 0.6);
-        joy = _c(joy - 0.8);
+        energy = _c(energy - (p == Period.night ? 1.0 : 0.6));
+        joy = _c(joy - (p == Period.morning ? 0.6 : 0.8));
+      }
+      if (p != _lastPeriod) {
+        _lastPeriod = p;
+        if (!sleeping && !isBirthday) msgKey = greetKey(p);
+      } else if (p == Period.night &&
+          !sleeping &&
+          energy < 60 &&
+          _ticks % 30 == 0 &&
+          temp == null) {
+        msgKey = 'sleepyHint';
       }
     });
+    _syncDay();
     _save();
   }
 
@@ -381,33 +478,39 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  Widget featureButtons() {
+  Widget _ob(String label, VoidCallback onTap, bool night) {
+    return OutlinedButton(
+      onPressed: onTap,
+      style: night
+          ? OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white54))
+          : null,
+      child: Text(label),
+    );
+  }
+
+  Widget featureButtons(bool night) {
     return Wrap(
       spacing: 8,
       runSpacing: 4,
       alignment: WrapAlignment.center,
       children: [
-        OutlinedButton(
-            onPressed: () => openFeature('mimi'),
-            child: Text(tx(lang, '💬 Chat with MIMI', '💬 MIMI-র সাথে চ্যাট',
-                '💬 Chat kay MIMI'))),
-        OutlinedButton(
-            onPressed: () => openFeature('voice'),
-            child: Text(tx(lang, '🎤 Voice with MIMI', '🎤 MIMI-র সাথে ভয়েস',
-                '🎤 Voice kay MIMI'))),
-        OutlinedButton(
-            onPressed: () => openFeature('human'),
-            child: Text(isAdmin
-                ? tx(lang, '💖 Chat with Fei', '💖 Fei-র সাথে চ্যাট',
-                    '💖 Chat kay Fei')
+        _ob(tx(lang, '💬 Chat with MIMI', '💬 MIMI-র সাথে চ্যাট', '💬 Chat kay MIMI'),
+            () => openFeature('mimi'), night),
+        _ob(tx(lang, '🎤 Voice with MIMI', '🎤 MIMI-র সাথে ভয়েস', '🎤 Voice kay MIMI'),
+            () => openFeature('voice'), night),
+        _ob(
+            isAdmin
+                ? tx(lang, '💖 Chat with Fei', '💖 Fei-র সাথে চ্যাট', '💖 Chat kay Fei')
                 : tx(lang, '💖 Chat with Al-Amin', '💖 Al-Amin-র সাথে চ্যাট',
-                    '💖 Chat kay Al-Amin'))),
-        if (isAdmin)
-          OutlinedButton(
-              onPressed: () => openFeature('admin'),
-              child: const Text('🔧 Admin')),
+                    '💖 Chat kay Al-Amin'),
+            () => openFeature('human'),
+            night),
+        if (isAdmin) _ob('🔧 Admin', () => openFeature('admin'), night),
         if (loggedIn)
           TextButton(
+              style: night ? TextButton.styleFrom(foregroundColor: Colors.white70) : null,
               onPressed: () async {
                 await FirebaseAuth.instance.signOut();
                 if (mounted) setState(() {});
@@ -447,93 +550,221 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    final period = currentPeriod;
+    final night = period == Period.night;
+    final bday = isBirthday;
+    final titleColor = night ? Colors.white : const Color(0xFFD9446F);
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(children: [
-            Row(children: [
-              const SizedBox(width: 48),
-              const Expanded(
-                child: Text('MIMI ❤️',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFFD9446F))),
-              ),
-              IconButton(
-                  onPressed: openSettings,
-                  icon: const Icon(Icons.settings, color: Color(0xFFD9446F))),
-            ]),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                  color: Colors.white, borderRadius: BorderRadius.circular(16)),
-              child: Text(t(msgKey), style: const TextStyle(fontSize: 16)),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: bgColors(period),
+          ),
+        ),
+        child: Stack(children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: BgPainter(period, idle)),
             ),
-            Expanded(
-              child: Stack(children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    onTap: poke,
-                    onLongPress: pet,
-                    child: AnimatedBuilder(
-                      animation: Listenable.merge([idle, jump]),
-                      builder: (_, __) {
-                        final bob = sleeping
-                            ? sin(idle.value * 2 * pi) * 2
-                            : sin(idle.value * 2 * pi) * 6;
-                        final hop = -sin(pi * jump.value) * 60;
-                        return Transform.translate(
-                          offset: Offset(0, bob + hop),
-                          child: CustomPaint(
-                              size:
-                                  const Size(double.infinity, double.infinity),
-                              painter: MimiPainter(face)),
-                        );
-                      },
-                    ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(children: [
+                Row(children: [
+                  const SizedBox(width: 48),
+                  Expanded(
+                    child: Text('MIMI ❤️',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.bold,
+                            color: titleColor)),
                   ),
+                  IconButton(
+                      onPressed: openSettings,
+                      icon: Icon(Icons.settings, color: titleColor)),
+                ]),
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16)),
+                  child: Text(t(msgKey),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16, color: Colors.black87)),
                 ),
-                Positioned(
-                  left: 0,
-                  top: 4,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      mini('🍓', fullness, Colors.orange),
-                      mini('⚡', energy, Colors.amber),
-                      mini('💖', joy, Colors.pinkAccent),
-                    ],
-                  ),
+                Expanded(
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        onTap: poke,
+                        onLongPress: pet,
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([idle, jump]),
+                          builder: (_, __) {
+                            final bob = sleeping
+                                ? sin(idle.value * 2 * pi) * 2
+                                : sin(idle.value * 2 * pi) * 6;
+                            final hop = -sin(pi * jump.value) * 60;
+                            return Transform.translate(
+                              offset: Offset(0, bob + hop),
+                              child: CustomPaint(
+                                  size: const Size(
+                                      double.infinity, double.infinity),
+                                  painter: MimiPainter(face, party: bday)),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      top: 4,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          mini('🍓', fullness, Colors.orange),
+                          mini('⚡', energy, Colors.amber),
+                          mini('💖', joy, Colors.pinkAccent),
+                        ],
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                featureButtons(night),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    FilledButton.tonal(onPressed: feed, child: Text(t('feed'))),
+                    FilledButton.tonal(onPressed: play, child: Text(t('play'))),
+                    FilledButton.tonal(
+                        onPressed: toggleSleep,
+                        child: Text(sleeping ? t('wakeBtn') : t('sleep'))),
+                  ],
                 ),
               ]),
             ),
-            const SizedBox(height: 12),
-            featureButtons(),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                FilledButton.tonal(onPressed: feed, child: Text(t('feed'))),
-                FilledButton.tonal(onPressed: play, child: Text(t('play'))),
-                FilledButton.tonal(
-                    onPressed: toggleSleep,
-                    child: Text(sleeping ? t('wakeBtn') : t('sleep'))),
-              ],
+          ),
+          if (bday)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: ConfettiPainter(confetti)),
+              ),
             ),
-          ]),
-        ),
+        ]),
       ),
     );
   }
 }
 
+// ---------------- ব্যাকগ্রাউন্ড (সূর্য, মেঘ, চাঁদ, তারা) ----------------
+class BgPainter extends CustomPainter {
+  final Period period;
+  final Animation<double> anim;
+  BgPainter(this.period, this.anim) : super(repaint: anim);
+
+  void _cloud(Canvas c, double x, double y, double k, Color col) {
+    final p = Paint()..color = col;
+    c.drawCircle(Offset(x, y), 14 * k, p);
+    c.drawCircle(Offset(x + 16 * k, y - 8 * k), 18 * k, p);
+    c.drawCircle(Offset(x + 34 * k, y), 14 * k, p);
+    c.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x - 14 * k, y, 62 * k, 14 * k), Radius.circular(7 * k)),
+        p);
+  }
+
+  void _sun(Canvas c, Offset o, double r, Color col) {
+    c.drawCircle(o, r * 1.5, Paint()..color = col.withOpacity(0.25));
+    c.drawCircle(o, r, Paint()..color = col);
+  }
+
+  @override
+  void paint(Canvas c, Size s) {
+    final t = anim.value;
+    final sway = sin(2 * pi * t) * 6;
+    switch (period) {
+      case Period.morning:
+        _sun(c, Offset(s.width * 0.82, s.height * 0.1), 26, const Color(0xFFFFD54F));
+        _cloud(c, s.width * 0.1 + sway, s.height * 0.12, 1.0, Colors.white.withOpacity(0.85));
+        _cloud(c, s.width * 0.45 - sway, s.height * 0.2, 0.7, Colors.white.withOpacity(0.7));
+        break;
+      case Period.noon:
+        _sun(c, Offset(s.width * 0.5, s.height * 0.08), 30, const Color(0xFFFFEB3B));
+        _cloud(c, s.width * 0.08 + sway, s.height * 0.14, 1.1, Colors.white);
+        _cloud(c, s.width * 0.62 - sway, s.height * 0.2, 0.8, Colors.white);
+        break;
+      case Period.evening:
+        _sun(c, Offset(s.width * 0.2, s.height * 0.2), 30, const Color(0xFFFF7043));
+        _cloud(c, s.width * 0.55 + sway, s.height * 0.12, 1.0, const Color(0xFFFFCCBC).withOpacity(0.85));
+        _cloud(c, s.width * 0.7 - sway, s.height * 0.24, 0.6, const Color(0xFFFFCCBC).withOpacity(0.7));
+        break;
+      case Period.night:
+        final rnd = Random(7);
+        for (int i = 0; i < 24; i++) {
+          final x = rnd.nextDouble() * s.width;
+          final y = rnd.nextDouble() * s.height * 0.45;
+          final tw = 0.45 + 0.55 * (0.5 + 0.5 * sin(2 * pi * t + i));
+          c.drawCircle(Offset(x, y), 1.2 + rnd.nextDouble() * 1.2,
+              Paint()..color = Colors.white.withOpacity(tw));
+        }
+        final mo = Offset(s.width * 0.8, s.height * 0.09);
+        final moon = Path()..addOval(Rect.fromCircle(center: mo, radius: 22));
+        final cut = Path()
+          ..addOval(Rect.fromCircle(center: mo.translate(10, -5), radius: 19));
+        c.drawPath(Path.combine(PathOperation.difference, moon, cut),
+            Paint()..color = const Color(0xFFFFF3C4));
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant BgPainter old) => old.period != period;
+}
+
+// ---------------- জন্মদিনের কনফেটি ----------------
+class ConfettiPainter extends CustomPainter {
+  final Animation<double> anim;
+  ConfettiPainter(this.anim) : super(repaint: anim);
+  static const cols = [
+    Color(0xFFFF4F8B),
+    Color(0xFFFFC107),
+    Color(0xFF4FC3F7),
+    Color(0xFF81C784),
+    Color(0xFFBA68C8),
+  ];
+
+  @override
+  void paint(Canvas c, Size s) {
+    final t = anim.value;
+    for (int i = 0; i < 36; i++) {
+      final x = ((i * 0.6180339) % 1.0) * s.width + sin(2 * pi * (t * 2 + i * 0.13)) * 10;
+      final y = ((t + i * 0.0278) % 1.0) * (s.height + 20) - 10;
+      c.save();
+      c.translate(x, y);
+      c.rotate(2 * pi * (t * 3 + i * 0.1));
+      c.drawRect(Rect.fromCenter(center: Offset.zero, width: 7, height: 11),
+          Paint()..color = cols[i % cols.length]);
+      c.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant ConfettiPainter old) => false;
+}
+
+// ---------------- MIMI ----------------
 class MimiPainter extends CustomPainter {
   final Face face;
-  MimiPainter(this.face);
+  final bool party;
+  MimiPainter(this.face, {this.party = false});
 
   @override
   void paint(Canvas c, Size s) {
@@ -702,6 +933,29 @@ class MimiPainter extends CustomPainter {
       default:
         c.drawArc(Rect.fromCenter(center: m, width: r * 0.26, height: r * 0.16),
             0, pi, false, line);
+    }
+
+    // জন্মদিনের পার্টি টুপি
+    if (party) {
+      final base = cy - r * 0.93;
+      final hat = Path()
+        ..moveTo(cx - r * 0.3, base)
+        ..lineTo(cx + r * 0.3, base)
+        ..lineTo(cx, cy - r * 1.65)
+        ..close();
+      c.drawPath(hat, Paint()..color = const Color(0xFFFF4F8B));
+      c.drawLine(Offset(cx - r * 0.2, base - r * 0.17),
+          Offset(cx + r * 0.2, base - r * 0.17),
+          Paint()
+            ..color = const Color(0xFFFFC107)
+            ..strokeWidth = 5);
+      c.drawLine(Offset(cx - r * 0.1, base - r * 0.38),
+          Offset(cx + r * 0.1, base - r * 0.38),
+          Paint()
+            ..color = const Color(0xFF4FC3F7)
+            ..strokeWidth = 5);
+      c.drawCircle(Offset(cx, cy - r * 1.65), r * 0.08,
+          Paint()..color = const Color(0xFFFFC107));
     }
   }
 
