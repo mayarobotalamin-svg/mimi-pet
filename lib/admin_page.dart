@@ -13,6 +13,7 @@ class AdminPage extends StatefulWidget {
 class _AdminPageState extends State<AdminPage> {
   final prompt = TextEditingController();
   final knowledge = TextEditingController();
+  final songs = TextEditingController();
   String? photo;
   bool loading = true, saving = false;
 
@@ -25,6 +26,14 @@ class _AdminPageState extends State<AdminPage> {
     _load();
   }
 
+  @override
+  void dispose() {
+    prompt.dispose();
+    knowledge.dispose();
+    songs.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
       final s = await ref.get();
@@ -32,6 +41,7 @@ class _AdminPageState extends State<AdminPage> {
       final p = (d['systemPrompt'] as String?) ?? '';
       prompt.text = p.isNotEmpty ? p : defaultPrompt;
       knowledge.text = (d['knowledge'] as String?) ?? '';
+      songs.text = (d['songs'] as String?) ?? '';
       final ph = (d['creatorPhoto'] as String?) ?? '';
       photo = ph.isEmpty ? null : ph;
     } catch (e) {
@@ -48,6 +58,16 @@ class _AdminPageState extends State<AdminPage> {
     setState(() => photo = base64Encode(bytes));
   }
 
+  int get validSongs => songs.text
+      .split('\n')
+      .where((l) => l.trim().isNotEmpty && l.indexOf('=') > 0 && l.substring(l.indexOf('=') + 1).trim().isNotEmpty)
+      .length;
+
+  int get badSongLines => songs.text
+      .split('\n')
+      .where((l) => l.trim().isNotEmpty && !(l.indexOf('=') > 0 && l.substring(l.indexOf('=') + 1).trim().isNotEmpty))
+      .length;
+
   Future<void> save() async {
     setState(() => saving = true);
     String msg = 'Saved ✅';
@@ -55,6 +75,7 @@ class _AdminPageState extends State<AdminPage> {
       await ref.set({
         'systemPrompt': prompt.text.trim(),
         'knowledge': knowledge.text.trim(),
+        'songs': songs.text.trim(),
         'creatorPhoto': photo ?? '',
       }, SetOptions(merge: true));
     } catch (e) {
@@ -65,58 +86,105 @@ class _AdminPageState extends State<AdminPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  InputDecoration _dec([String? hint]) => InputDecoration(
+      hintText: hint, filled: true, fillColor: Colors.white, border: const OutlineInputBorder());
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Admin Panel 🔧'), backgroundColor: Colors.transparent),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                const Text('Creator photo', style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                if (photo != null)
-                  Center(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.memory(base64Decode(photo!), height: 180),
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Admin Panel 🔧'),
+          backgroundColor: Colors.transparent,
+          actions: [
+            saving
+                ? const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: SizedBox(
+                        height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                : TextButton.icon(
+                    onPressed: loading ? null : save,
+                    icon: const Icon(Icons.save),
+                    label: const Text('Save')),
+          ],
+          bottom: const TabBar(
+            isScrollable: true,
+            tabs: [
+              Tab(text: '✏️ Edit Prompt'),
+              Tab(text: '🧠 Learn'),
+              Tab(text: '🎵 Songs'),
+            ],
+          ),
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : SafeArea(
+                child: TabBarView(children: [
+                  // ---- ১. প্রম্পট ----
+                  ListView(padding: const EdgeInsets.all(16), children: [
+                    const Text('Creator photo', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    if (photo != null)
+                      Center(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(base64Decode(photo!), height: 180),
+                        ),
+                      ),
+                    TextButton.icon(
+                        onPressed: pickPhoto,
+                        icon: const Icon(Icons.photo),
+                        label: const Text('Choose / change photo')),
+                    const SizedBox(height: 12),
+                    const Text('System prompt', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    TextField(controller: prompt, maxLines: 14, decoration: _dec()),
+                    const SizedBox(height: 12),
+                    const Text('Changes apply after you press Save (top right).',
+                        style: TextStyle(color: Colors.black54)),
+                  ]),
+
+                  // ---- ২. লার্ন ----
+                  ListView(padding: const EdgeInsets.all(16), children: [
+                    const Text('Teach MIMI new things',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: knowledge,
+                      maxLines: 16,
+                      decoration: _dec('e.g. Fei loves pink and rainy days...'),
                     ),
-                  ),
-                TextButton.icon(
-                    onPressed: pickPhoto,
-                    icon: const Icon(Icons.photo),
-                    label: const Text('Choose / change photo')),
-                const SizedBox(height: 12),
-                const Text('System prompt', style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: prompt,
-                  maxLines: 12,
-                  decoration: const InputDecoration(
-                      filled: true, fillColor: Colors.white, border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 16),
-                const Text('New info / training for MIMI',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: knowledge,
-                  maxLines: 8,
-                  decoration: const InputDecoration(
-                      hintText: 'e.g. Fei loves pink and rainy days...',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                    onPressed: saving ? null : save,
-                    child: saving
-                        ? const SizedBox(
-                            height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Text('Save')),
-              ]),
-            ),
+                    const SizedBox(height: 12),
+                    const Text('MIMI will use this information in every chat.',
+                        style: TextStyle(color: Colors.black54)),
+                  ]),
+
+                  // ---- ৩. গান ----
+                  ListView(padding: const EdgeInsets.all(16), children: [
+                    const Text('Songs', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    const Text(
+                        'One song per line:  name = YouTube link\nExample:  সোরা = https://youtu.be/xxxxxxxxxxx',
+                        style: TextStyle(color: Colors.black54)),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: songs,
+                      maxLines: 14,
+                      onChanged: (_) => setState(() {}),
+                      decoration: _dec('সোরা = https://youtu.be/xxxxxxxxxxx'),
+                    ),
+                    const SizedBox(height: 8),
+                    Text('✅ $validSongs song(s) ready'
+                        '${badSongLines > 0 ? '   ⚠️ $badSongLines line(s) missing "=" or link' : ''}'),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'Then ask MIMI: "play সোরা" and she will play it inside the chat.',
+                        style: TextStyle(color: Colors.black54)),
+                  ]),
+                ]),
+              ),
+      ),
     );
   }
 }
