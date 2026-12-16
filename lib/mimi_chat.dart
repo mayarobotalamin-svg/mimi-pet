@@ -199,6 +199,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
           showControls: true,
           showFullscreenButton: false,
           mute: false,
+          origin: 'https://www.youtube-nocookie.com',
         ),
       );
       nowPlaying = hit.name;
@@ -324,7 +325,6 @@ class _MimiChatPageState extends State<MimiChatPage> {
       final wantPhoto = reply.contains('[[CREATOR_PHOTO]]');
       reply = reply.replaceAll('[[CREATOR_PHOTO]]', '').trim();
 
-      // গানের মার্কার
       final pm = RegExp(r'\[\[PLAY:(.+?)\]\]').firstMatch(reply);
       if (pm != null) {
         final wanted = pm.group(1)!;
@@ -333,8 +333,9 @@ class _MimiChatPageState extends State<MimiChatPage> {
         if (played != null) {
           reply = '$reply\n🎵 $played'.trim();
         } else {
-          reply = '$reply\n⚠️ ${tx(l, 'Could not play this song.', 'গানটা চালানো গেল না।', 'Hindi ma-play ang kanta.')}'
-              .trim();
+          reply =
+              '$reply\n⚠️ ${tx(l, 'Could not play this song.', 'গানটা চালানো গেল না।', 'Hindi ma-play ang kanta.')}'
+                  .trim();
         }
       }
 
