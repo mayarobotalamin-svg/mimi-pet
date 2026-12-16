@@ -11,18 +11,14 @@ class AuthPage extends StatefulWidget {
 }
 
 class _AuthPageState extends State<AuthPage> {
-  final name = TextEditingController();
   final email = TextEditingController();
   final pass = TextEditingController();
-  bool signup = false, busy = false, hide = true;
+  bool busy = false, hide = true;
   String? error;
   Lang get l => widget.lang;
 
   String _msg(String code) {
     switch (code) {
-      case 'email-already-in-use':
-        return tx(l, 'Account already exists. Please log in.',
-            'অ্যাকাউন্ট আগেই আছে, লগইন করুন।', 'May account na. Mag-log in na.');
       case 'wrong-password':
       case 'invalid-credential':
       case 'user-not-found':
@@ -40,14 +36,9 @@ class _AuthPageState extends State<AuthPage> {
 
   Future<void> submit() async {
     final e = email.text.trim().toLowerCase();
-    final n = name.text.trim();
     if (!allowedEmails.contains(e)) {
       setState(() => error = tx(l, 'This email is not allowed to use this app.',
           'এই ইমেইল দিয়ে অ্যাপে ঢোকা যাবে না।', 'Hindi pinapayagan ang email na ito.'));
-      return;
-    }
-    if (signup && n.isEmpty) {
-      setState(() => error = tx(l, 'Please enter your name.', 'নাম লিখুন।', 'Ilagay ang pangalan.'));
       return;
     }
     if (pass.text.length < 6) {
@@ -59,14 +50,7 @@ class _AuthPageState extends State<AuthPage> {
       error = null;
     });
     try {
-      final auth = FirebaseAuth.instance;
-      if (signup) {
-        final cred = await auth.createUserWithEmailAndPassword(email: e, password: pass.text);
-        await cred.user?.updateDisplayName(n);
-        await cred.user?.reload();
-      } else {
-        await auth.signInWithEmailAndPassword(email: e, password: pass.text);
-      }
+      await FirebaseAuth.instance.signInWithEmailAndPassword(email: e, password: pass.text);
       if (mounted) Navigator.pop(context, true);
       return;
     } on FirebaseAuthException catch (ex) {
@@ -98,9 +82,7 @@ class _AuthPageState extends State<AuthPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(signup
-            ? tx(l, 'Sign up', 'সাইন আপ', 'Mag-sign up')
-            : tx(l, 'Log in', 'লগইন', 'Mag-log in')),
+        title: Text(tx(l, 'Log in', 'লগইন', 'Mag-log in')),
         backgroundColor: Colors.transparent,
       ),
       body: SafeArea(
@@ -114,16 +96,6 @@ class _AuthPageState extends State<AuthPage> {
                     'Mag-log in muna para magpatuloy'),
                 textAlign: TextAlign.center),
             const SizedBox(height: 20),
-            if (signup)
-              TextField(
-                controller: name,
-                decoration: InputDecoration(
-                    labelText: tx(l, 'Name', 'নাম', 'Pangalan'),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: const OutlineInputBorder()),
-              ),
-            if (signup) const SizedBox(height: 12),
             TextField(
               controller: email,
               keyboardType: TextInputType.emailAddress,
@@ -159,24 +131,12 @@ class _AuthPageState extends State<AuthPage> {
                 onPressed: busy ? null : submit,
                 child: busy
                     ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text(signup
-                        ? tx(l, 'Create account', 'অ্যাকাউন্ট বানান', 'Gumawa ng account')
-                        : tx(l, 'Log in', 'লগইন', 'Mag-log in')),
+                    : Text(tx(l, 'Log in', 'লগইন', 'Mag-log in')),
               ),
             ),
             TextButton(
-              onPressed: () => setState(() {
-                signup = !signup;
-                error = null;
-              }),
-              child: Text(signup
-                  ? tx(l, 'I already have an account', 'আমার অ্যাকাউন্ট আছে', 'May account na ako')
-                  : tx(l, 'Create new account', 'নতুন অ্যাকাউন্ট', 'Gumawa ng bagong account')),
-            ),
-            if (!signup)
-              TextButton(
-                  onPressed: reset,
-                  child: Text(tx(l, 'Forgot password?', 'পাসওয়ার্ড ভুলে গেছেন?', 'Nakalimutan ang password?'))),
+                onPressed: reset,
+                child: Text(tx(l, 'Forgot password?', 'পাসওয়ার্ড ভুলে গেছেন?', 'Nakalimutan ang password?'))),
           ]),
         ),
       ),
