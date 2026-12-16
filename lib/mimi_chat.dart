@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'media_widgets.dart';
@@ -45,6 +46,38 @@ class Conv {
       );
 }
 
+class Song {
+  final String name, url;
+  Song(this.name, this.url);
+}
+
+List<Song> parseSongs(String raw) {
+  final out = <Song>[];
+  for (final line in raw.split('\n')) {
+    final i = line.indexOf('=');
+    if (i <= 0) continue;
+    final name = line.substring(0, i).trim();
+    final url = line.substring(i + 1).trim();
+    if (name.isNotEmpty && url.isNotEmpty) out.add(Song(name, url));
+  }
+  return out;
+}
+
+String? youtubeId(String url) {
+  final u = url.trim();
+  if (RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(u)) return u;
+  final patterns = [
+    RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})'),
+    RegExp(r'[?&]v=([A-Za-z0-9_-]{11})'),
+    RegExp(r'youtube\.com/(?:shorts|embed|live)/([A-Za-z0-9_-]{11})'),
+  ];
+  for (final p in patterns) {
+    final m = p.firstMatch(u);
+    if (m != null) return m.group(1);
+  }
+  return null;
+}
+
 class MimiChatPage extends StatefulWidget {
   final Lang lang;
   const MimiChatPage({super.key, required this.lang});
@@ -62,6 +95,8 @@ class _MimiChatPageState extends State<MimiChatPage> {
   Uint8List? photoBytes;
   bool photoTried = false;
   int _exchanges = 0;
+  YoutubePlayerController? yt;
+  String? nowPlaying;
   Lang get l => widget.lang;
 
   String get _key => 'mimi_hist_${FirebaseAuth.instance.currentUser?.uid ?? 'x'}';
@@ -88,6 +123,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
 
   @override
   void dispose() {
+    yt?.close();
     ctrl.dispose();
     scroll.dispose();
     super.dispose();
@@ -137,6 +173,82 @@ class _MimiChatPageState extends State<MimiChatPage> {
       if (p != null && p.isNotEmpty) photoBytes = base64Decode(p);
     } catch (_) {}
     if (mounted) setState(() {});
+  }
+
+  // ---------- গান ----------
+  Future<String?> _playSong(String wanted) async {
+    try {
+      final s = await FirebaseFirestore.instance.collection('config').doc('mimi').get();
+      final songs = parseSongs((s.data()?['songs'] as String?) ?? '');
+      final w = wanted.trim().toLowerCase();
+      Song? hit;
+      for (final x in songs) {
+        if (x.name.toLowerCase() == w) hit = x;
+      }
+      hit ??= songs.cast<Song?>().firstWhere(
+          (x) => x!.name.toLowerCase().contains(w) || w.contains(x.name.toLowerCase()),
+          orElse: () => null);
+      if (hit == null) return null;
+      final id = youtubeId(hit.url);
+      if (id == null) return null;
+      yt?.close();
+      yt = YoutubePlayerController.fromVideoId(
+        videoId: id,
+        autoPlay: true,
+        params: const YoutubePlayerParams(
+          showControls: true,
+          showFullscreenButton: false,
+          mute: false,
+        ),
+      );
+      nowPlaying = hit.name;
+      if (mounted) setState(() {});
+      return hit.name;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _stopSong() {
+    yt?.close();
+    setState(() {
+      yt = null;
+      nowPlaying = null;
+    });
+  }
+
+  Widget miniPlayer() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      decoration: BoxDecoration(
+          color: Colors.black, borderRadius: BorderRadius.circular(14)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+          child: Row(children: [
+            const Text('🎵 ', style: TextStyle(fontSize: 14)),
+            Expanded(
+              child: Text(nowPlaying ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13)),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, color: Colors.white, size: 18),
+              onPressed: _stopSong,
+            ),
+          ]),
+        ),
+        ClipRRect(
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+          child: SizedBox(
+            height: 150,
+            child: YoutubePlayer(controller: yt!, aspectRatio: 16 / 9),
+          ),
+        ),
+      ]),
+    );
   }
 
   void _newChat() {
@@ -211,6 +323,21 @@ class _MimiChatPageState extends State<MimiChatPage> {
       var reply = (data['reply'] as String?) ?? '';
       final wantPhoto = reply.contains('[[CREATOR_PHOTO]]');
       reply = reply.replaceAll('[[CREATOR_PHOTO]]', '').trim();
+
+      // গানের মার্কার
+      final pm = RegExp(r'\[\[PLAY:(.+?)\]\]').firstMatch(reply);
+      if (pm != null) {
+        final wanted = pm.group(1)!;
+        reply = reply.replaceAll(RegExp(r'\[\[PLAY:.+?\]\]'), '').trim();
+        final played = await _playSong(wanted);
+        if (played != null) {
+          reply = '$reply\n🎵 $played'.trim();
+        } else {
+          reply = '$reply\n⚠️ ${tx(l, 'Could not play this song.', 'গানটা চালানো গেল না।', 'Hindi ma-play ang kanta.')}'
+              .trim();
+        }
+      }
+
       if (wantPhoto) {
         photoBytes = null;
         photoTried = false;
@@ -232,7 +359,6 @@ class _MimiChatPageState extends State<MimiChatPage> {
     _down();
   }
 
-  // প্রতি ২টা উত্তর পরপর MIMI দীর্ঘমেয়াদি নোট আপডেট করে
   Future<void> _memorize(Conv conv) async {
     _exchanges++;
     if (_exchanges % 2 != 0) return;
@@ -363,6 +489,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
       ),
       body: SafeArea(
         child: Column(children: [
+          if (yt != null) miniPlayer(),
           Expanded(
             child: ListView(
               controller: scroll,
