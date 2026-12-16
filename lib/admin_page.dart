@@ -68,6 +68,10 @@ class _AdminPageState extends State<AdminPage> {
       .where((l) => l.trim().isNotEmpty && !(l.indexOf('=') > 0 && l.substring(l.indexOf('=') + 1).trim().isNotEmpty))
       .length;
 
+  bool get hasBirthday => songs.text
+      .split('\n')
+      .any((l) => l.indexOf('=') > 0 && l.substring(0, l.indexOf('=')).toLowerCase().contains('birthday'));
+
   Future<void> save() async {
     setState(() => saving = true);
     String msg = 'Saved ✅';
@@ -121,7 +125,6 @@ class _AdminPageState extends State<AdminPage> {
             ? const Center(child: CircularProgressIndicator())
             : SafeArea(
                 child: TabBarView(children: [
-                  // ---- ১. প্রম্পট ----
                   ListView(padding: const EdgeInsets.all(16), children: [
                     const Text('Creator photo', style: TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
@@ -144,8 +147,6 @@ class _AdminPageState extends State<AdminPage> {
                     const Text('Changes apply after you press Save (top right).',
                         style: TextStyle(color: Colors.black54)),
                   ]),
-
-                  // ---- ২. লার্ন ----
                   ListView(padding: const EdgeInsets.all(16), children: [
                     const Text('Teach MIMI new things',
                         style: TextStyle(fontWeight: FontWeight.bold)),
@@ -159,24 +160,26 @@ class _AdminPageState extends State<AdminPage> {
                     const Text('MIMI will use this information in every chat.',
                         style: TextStyle(color: Colors.black54)),
                   ]),
-
-                  // ---- ৩. গান ----
                   ListView(padding: const EdgeInsets.all(16), children: [
                     const Text('Songs', style: TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
                     const Text(
-                        'One song per line:  name = YouTube link\nExample:  সোরা = https://youtu.be/xxxxxxxxxxx',
+                        'One song per line:  name = YouTube link\n'
+                        'Example:  সোরা = https://youtu.be/xxxxxxxxxxx\n\n'
+                        'Birthday video (plays big on 31 May):\n'
+                        'birthday song = https://youtu.be/xxxxxxxxxxx',
                         style: TextStyle(color: Colors.black54)),
                     const SizedBox(height: 8),
                     TextField(
                       controller: songs,
                       maxLines: 14,
                       onChanged: (_) => setState(() {}),
-                      decoration: _dec('সোরা = https://youtu.be/xxxxxxxxxxx'),
+                      decoration: _dec('birthday song = https://youtu.be/xxxxxxxxxxx'),
                     ),
                     const SizedBox(height: 8),
                     Text('✅ $validSongs song(s) ready'
                         '${badSongLines > 0 ? '   ⚠️ $badSongLines line(s) missing "=" or link' : ''}'),
+                    Text(hasBirthday ? '🎂 Birthday song is set' : '🎂 No birthday song yet'),
                     const SizedBox(height: 8),
                     const Text(
                         'Then ask MIMI: "play সোরা" and she will play it inside the chat.',
