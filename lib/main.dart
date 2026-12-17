@@ -17,6 +17,7 @@ import 'sfx.dart';
 import 'session_guard.dart';
 import 'song_player.dart';
 import 'change_password.dart';
+import 'privacy_lock.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
@@ -454,53 +455,65 @@ class _HomePageState extends State<HomePage>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('⚙️ ${t('settings')}',
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Text(t('language'),
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                RadioGroup<Lang>(
-                  groupValue: lang,
-                  onChanged: (v) {
-                    if (v == null) return;
-                    setState(() => lang = v);
-                    setSheet(() {});
-                    _save();
-                  },
-                  child: Column(
-                    children: [
-                      for (final l in Lang.values)
-                        RadioListTile<Lang>(
-                          value: l,
-                          title: Text(langNames[l]!),
-                        ),
-                    ],
-                  ),
-                ),
-                if (loggedIn) ...[
-                  const Divider(),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.lock_reset, color: Color(0xFFD9446F)),
-                    title: Text(tx(lang, 'Change password', 'পাসওয়ার্ড বদলান',
-                        'Palitan ang password')),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => ChangePasswordPage(lang: lang)));
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('⚙️ ${t('settings')}',
+                      style: const TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(t('language'),
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  RadioGroup<Lang>(
+                    groupValue: lang,
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => lang = v);
+                      setSheet(() {});
+                      _save();
                     },
+                    child: Column(
+                      children: [
+                        for (final l in Lang.values)
+                          RadioListTile<Lang>(
+                            value: l,
+                            title: Text(langNames[l]!),
+                          ),
+                      ],
+                    ),
                   ),
+                  if (loggedIn) ...[
+                    const Divider(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.lock_reset, color: Color(0xFFD9446F)),
+                      title: Text(tx(lang, 'Change password', 'পাসওয়ার্ড বদলান',
+                          'Palitan ang password')),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => ChangePasswordPage(lang: lang)));
+                      },
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.lock, color: Color(0xFFD9446F)),
+                      title: Text(tx(lang, 'Privacy settings', 'প্রাইভেসি সেটিংস',
+                          'Privacy settings')),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        PrivacyLock.openSettings(context, lang);
+                      },
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -531,6 +544,12 @@ class _HomePageState extends State<HomePage>
               'ভয়েস চ্যাট শীঘ্রই আসছে 🎤',
               'Malapit na ang voice chat 🎤'))));
       return;
+    }
+    // পাসওয়ার্ড সেট থাকলে Al-Amin / Fei-র চ্যাটে ঢোকার আগে আনলক
+    if (which == 'human' && await PrivacyLock.isSet()) {
+      if (!mounted) return;
+      final ok = await PrivacyLock.askUnlock(context, lang);
+      if (!ok || !mounted) return;
     }
     Widget? page;
     if (which == 'mimi') page = MimiChatPage(lang: lang);
