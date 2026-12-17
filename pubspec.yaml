@@ -1,7 +1,7 @@
 name: mimi_pet
 description: MIMI, a tiny virtual pet
 publish_to: 'none'
-version: 0.8.0+8
+version: 0.9.0+9
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -21,6 +21,7 @@ dependencies:
   url_launcher: ^6.3.0
   flutter_webrtc: any
   youtube_player_iframe: ^5.2.0
+  crypto: ^3.0.3
 
 flutter:
   uses-material-design: true
