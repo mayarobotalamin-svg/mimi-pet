@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'call_service.dart';
 import 'chess.dart';
+import 'connect4.dart';
+import 'dots.dart';
 import 'firebase_config.dart';
+import 'ludo.dart';
 import 'main.dart';
 import 'presence.dart';
 import 'sfx.dart';
@@ -16,8 +19,37 @@ DocumentReference<Map<String, dynamic>> get gameRef =>
 
 String nameOfRole(String role) => role == 'admin' ? 'Al-Amin' : 'Fei';
 
-String gameName(String type, Lang l) =>
-    type == 'chess' ? tx(l, 'Chess', 'দাবা', 'Chess') : 'XOX';
+const gameTypes = ['chess', 'xox', 'c4', 'ludo', 'dots'];
+
+String gameName(String type, Lang l) {
+  switch (type) {
+    case 'chess':
+      return tx(l, 'Chess', 'দাবা', 'Chess');
+    case 'xox':
+      return 'XOX';
+    case 'c4':
+      return tx(l, '4 in a Row', '৪ ইন আ রো', '4 in a Row');
+    case 'ludo':
+      return tx(l, 'Ludo', 'লুডু', 'Ludo');
+    default:
+      return 'Dots & Boxes';
+  }
+}
+
+String gameEmoji(String type) {
+  switch (type) {
+    case 'chess':
+      return '♟';
+    case 'xox':
+      return '❌⭕';
+    case 'c4':
+      return '🔴🟡';
+    case 'ludo':
+      return '🎲';
+    default:
+      return '🔲';
+  }
+}
 
 bool presenceOnline(Map<String, dynamic>? d) {
   if (d == null) return false;
@@ -25,8 +57,44 @@ bool presenceOnline(Map<String, dynamic>? d) {
   return d['online'] == true && ls != null && DateTime.now().difference(ls).inSeconds < 60;
 }
 
-String? gameResult(String type, List<String> moves) =>
-    type == 'xox' ? xoxResult(moves) : chessResult(moves);
+// 'first' / 'second' / 'draw' / null
+String? gameResult(String type, List<String> moves) {
+  switch (type) {
+    case 'xox':
+      return xoxResult(moves);
+    case 'c4':
+      return c4Result(moves);
+    case 'ludo':
+      return ludoResult(moves);
+    case 'dots':
+      return dotsResult(moves);
+    default:
+      return chessResult(moves);
+  }
+}
+
+// এখন কার পালা: 0 = প্রথম খেলোয়াড়, 1 = দ্বিতীয়, -1 = খেলা শেষ
+int turnOf(String type, List<String> moves) {
+  if (gameResult(type, moves) != null) return -1;
+  if (type == 'ludo') return ludoTurn(moves);
+  if (type == 'dots') return dotsTurn(moves);
+  return moves.length % 2;
+}
+
+String? botMoveFor(String type, List<String> moves) {
+  switch (type) {
+    case 'xox':
+      return xoxBotMove(moves);
+    case 'c4':
+      return c4BotMove(moves);
+    case 'ludo':
+      return ludoBotMove(moves);
+    case 'dots':
+      return dotsBotMove(moves);
+    default:
+      return chessBotMove(moves);
+  }
+}
 
 Future<Lang> savedLang() async {
   try {
@@ -38,15 +106,11 @@ Future<Lang> savedLang() async {
   }
 }
 
-// "চলো গেম খেলি" / "let's play a game" / "laro tayo" ধরনের লেখা চেনে
+// (আর ব্যবহার হয় না, কিন্তু রেখে দেওয়া হলো যাতে কিছু না ভাঙে)
 bool isGameIntent(String text) {
   final t = text.toLowerCase();
-  const gameWords = [
-    'game', 'গেম', 'laro', 'xox', 'chess', 'চেস', 'দাবা', 'tic tac', 'tictac'
-  ];
-  const playWords = [
-    'play', 'খেল', 'laro', 'tara', 'চলো', 'চল ', "let's", 'lets', 'gusto'
-  ];
+  const gameWords = ['game', 'গেম', 'laro', 'xox', 'chess', 'চেস', 'দাবা', 'tic tac', 'tictac'];
+  const playWords = ['play', 'খেল', 'laro', 'tara', 'চলো', 'চল ', "let's", 'lets', 'gusto'];
   return gameWords.any(t.contains) && playWords.any(t.contains);
 }
 
@@ -153,10 +217,12 @@ class _GameInvitePageState extends State<GameInvitePage> {
         body: SafeArea(
           child: Column(children: [
             const Spacer(),
-            Text(widget.type == 'chess' ? '♟' : '❌⭕', style: const TextStyle(fontSize: 64, color: Colors.white)),
+            Text(gameEmoji(widget.type),
+                style: const TextStyle(fontSize: 64, color: Colors.white)),
             const SizedBox(height: 16),
             Text('$who 💖',
-                style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text(
               tx(l, 'invites you to play ${gameName(widget.type, l)}',
@@ -293,17 +359,13 @@ class _GameHubPageState extends State<GameHubPage> {
           Text(tx(l, 'Choose a game', 'গেম বেছে নিন', 'Pumili ng laro'),
               style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Wrap(spacing: 10, children: [
-            ChoiceChip(
-              label: Text('♟ ${gameName('chess', l)}'),
-              selected: game == 'chess',
-              onSelected: (_) => setState(() => game = 'chess'),
-            ),
-            ChoiceChip(
-              label: const Text('❌⭕ XOX'),
-              selected: game == 'xox',
-              onSelected: (_) => setState(() => game = 'xox'),
-            ),
+          Wrap(spacing: 10, runSpacing: 4, children: [
+            for (final g in gameTypes)
+              ChoiceChip(
+                label: Text('${gameEmoji(g)} ${gameName(g, l)}'),
+                selected: game == g,
+                onSelected: (_) => setState(() => game = g),
+              ),
           ]),
           const SizedBox(height: 20),
           _modeCard(
@@ -361,9 +423,10 @@ class _GameRoomState extends State<GameRoom> {
   Timer? waitTimer, botTimer;
 
   bool get iAmFirst => widget.online ? (widget.isHost == (first == 'host')) : botFirstMe;
+  int get myIdx => iAmFirst ? 0 : 1;
   String? get result => gameResult(type, moves);
-  bool get myTurn =>
-      status == 'playing' && result == null && ((moves.length % 2 == 0) == iAmFirst);
+  int get turn => turnOf(type, moves);
+  bool get myTurn => status == 'playing' && result == null && turn == myIdx;
 
   @override
   void initState() {
@@ -407,7 +470,7 @@ class _GameRoomState extends State<GameRoom> {
       return;
     }
     if (st == 'ended') {
-      if (status == 'invite' && widget.isHost) return; // পুরোনো তথ্য, নতুন আমন্ত্রণের অপেক্ষা
+      if (status == 'invite' && widget.isHost) return;
       _toast(tx(l, '$opp left the game.', '$opp খেলা ছেড়ে গেছে।', 'Umalis si $opp sa laro.'));
       _close(notify: false);
       return;
@@ -419,8 +482,8 @@ class _GameRoomState extends State<GameRoom> {
       final grew = mv.length > _lastCount;
       moves = mv;
       if (grew) {
-        final lastByFirst = (mv.length - 1) % 2 == 0;
-        if (lastByFirst != iAmFirst) Sfx.play(Snd.receive);
+        final mover = turnOf(type, mv.sublist(0, mv.length - 1));
+        if (mover != myIdx) Sfx.play(Snd.receive);
       }
       _lastCount = mv.length;
     });
@@ -461,19 +524,20 @@ class _GameRoomState extends State<GameRoom> {
   void _maybeBot() {
     if (widget.online || closed || !mounted) return;
     if (result != null) return;
-    final botTurn = (moves.length % 2 == 0) != botFirstMe;
-    if (!botTurn) return;
+    final botIdx = botFirstMe ? 1 : 0;
+    if (turn != botIdx) return;
     setState(() => thinking = true);
     botTimer?.cancel();
-    botTimer = Timer(const Duration(milliseconds: 600), () {
+    botTimer = Timer(Duration(milliseconds: type == 'ludo' ? 900 : 600), () {
       if (!mounted) return;
-      final m = type == 'xox' ? xoxBotMove(moves) : chessBotMove(moves);
+      final m = botMoveFor(type, moves);
       setState(() {
         thinking = false;
         if (m != null) moves = [...moves, m];
       });
       if (m != null) Sfx.play(Snd.receive);
       _checkResult();
+      if (m != null) _maybeBot();
     });
   }
 
@@ -531,6 +595,35 @@ class _GameRoomState extends State<GameRoom> {
     _close();
   }
 
+  Widget _boardView() {
+    switch (type) {
+      case 'xox':
+        return XoxView(moves: moves, enabled: myTurn, onMove: _move);
+      case 'c4':
+        return C4View(moves: moves, enabled: myTurn, onMove: _move);
+      case 'dots':
+        return DotsView(moves: moves, enabled: myTurn, onMove: _move);
+      case 'ludo':
+        return LudoView(moves: moves, me: myIdx, enabled: myTurn, onMove: _move);
+      default:
+        return ChessView(moves: moves, iAmWhite: iAmFirst, enabled: myTurn, onMove: _move);
+    }
+  }
+
+  String _symbol() {
+    switch (type) {
+      case 'xox':
+        return iAmFirst ? '❌' : '⭕';
+      case 'c4':
+        return iAmFirst ? '🔴' : '🟡';
+      case 'ludo':
+      case 'dots':
+        return iAmFirst ? '🔴' : '🔵';
+      default:
+        return iAmFirst ? tx(l, 'White', 'সাদা', 'Puti') : tx(l, 'Black', 'কালো', 'Itim');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final res = result;
@@ -555,9 +648,7 @@ class _GameRoomState extends State<GameRoom> {
       banner = tx(l, "$opp's turn", '$opp-এর পালা', 'Turn ni $opp');
     }
 
-    final String sym = type == 'xox'
-        ? (iAmFirst ? '❌' : '⭕')
-        : (iAmFirst ? tx(l, 'White', 'সাদা', 'Puti') : tx(l, 'Black', 'কালো', 'Itim'));
+    final sym = _symbol();
 
     return PopScope(
       canPop: false,
@@ -590,15 +681,7 @@ class _GameRoomState extends State<GameRoom> {
                 ),
               Expanded(
                 child: Center(
-                  child: waiting
-                      ? const CircularProgressIndicator()
-                      : (type == 'xox'
-                          ? XoxView(moves: moves, enabled: myTurn, onMove: _move)
-                          : ChessView(
-                              moves: moves,
-                              iAmWhite: iAmFirst,
-                              enabled: myTurn,
-                              onMove: _move)),
+                  child: waiting ? const CircularProgressIndicator() : _boardView(),
                 ),
               ),
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
