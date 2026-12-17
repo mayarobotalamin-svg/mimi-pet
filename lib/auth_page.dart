@@ -61,23 +61,6 @@ class _AuthPageState extends State<AuthPage> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> reset() async {
-    final e = email.text.trim().toLowerCase();
-    if (!allowedEmails.contains(e)) {
-      setState(() => error = tx(l, 'Enter your email first.', 'আগে ইমেইল লিখুন।', 'Ilagay muna ang email.'));
-      return;
-    }
-    try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: e);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(tx(l, 'Password reset email sent.', 'পাসওয়ার্ড রিসেটের ইমেইল পাঠানো হয়েছে।',
-              'Naipadala na ang reset email.'))));
-    } on FirebaseAuthException catch (ex) {
-      setState(() => error = _msg(ex.code));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -134,9 +117,6 @@ class _AuthPageState extends State<AuthPage> {
                     : Text(tx(l, 'Log in', 'লগইন', 'Mag-log in')),
               ),
             ),
-            TextButton(
-                onPressed: reset,
-                child: Text(tx(l, 'Forgot password?', 'পাসওয়ার্ড ভুলে গেছেন?', 'Nakalimutan ang password?'))),
           ]),
         ),
       ),
