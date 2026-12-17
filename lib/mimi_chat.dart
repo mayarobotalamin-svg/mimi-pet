@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_config.dart';
+import 'game_hub.dart';
 import 'main.dart';
 import 'media_widgets.dart';
 import 'rich_text.dart';
@@ -201,6 +202,10 @@ class _MimiChatPageState extends State<MimiChatPage> {
   void _newChat() {
     setState(() => current = _newConv());
     _down();
+  }
+
+  void _openGames() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => GameHubPage(lang: l)));
   }
 
   void _open(Conv c) {
@@ -430,10 +435,17 @@ class _MimiChatPageState extends State<MimiChatPage> {
         title: Text(tx(l, 'Chat with MIMI 🌸', 'MIMI-র সাথে চ্যাট 🌸', 'Chat kay MIMI 🌸')),
         backgroundColor: Colors.transparent,
         actions: [
-          IconButton(
-            tooltip: tx(l, 'New chat', 'নতুন চ্যাট', 'Bagong chat'),
-            icon: const Icon(Icons.add_comment_outlined),
+          TextButton.icon(
+            onPressed: _openGames,
+            icon: const Icon(Icons.sports_esports, color: Color(0xFFD9446F), size: 20),
+            label: Text(tx(l, 'Game', 'গেম', 'Laro'),
+                style: const TextStyle(color: Color(0xFFD9446F), fontWeight: FontWeight.bold)),
+          ),
+          TextButton.icon(
             onPressed: _newChat,
+            icon: const Icon(Icons.add_comment_outlined, color: Color(0xFFD9446F), size: 20),
+            label: Text(tx(l, 'New chat', 'নতুন চ্যাট', 'Bagong chat'),
+                style: const TextStyle(color: Color(0xFFD9446F), fontWeight: FontWeight.bold)),
           ),
         ],
       ),
