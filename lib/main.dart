@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'firebase_config.dart';
 import 'auth_page.dart';
 import 'mimi_chat.dart';
@@ -15,6 +14,9 @@ import 'presence.dart';
 import 'call_service.dart';
 import 'notify.dart';
 import 'sfx.dart';
+import 'session_guard.dart';
+import 'song_player.dart';
+import 'change_password.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
@@ -24,6 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: firebaseOptions);
   Presence.init();
+  SessionGuard.init();
   CallService.init();
   Notify.init();
   runApp(const MimiApp());
@@ -178,61 +181,6 @@ const Map<Lang, Map<String, String>> strings = {
   },
 };
 
-// ---------------- জন্মদিনের বড় ভিডিও প্লেয়ার ----------------
-class BdayPlayerDialog extends StatefulWidget {
-  final String videoId;
-  const BdayPlayerDialog({super.key, required this.videoId});
-  @override
-  State<BdayPlayerDialog> createState() => _BdayPlayerDialogState();
-}
-
-class _BdayPlayerDialogState extends State<BdayPlayerDialog> {
-  late final YoutubePlayerController yt = YoutubePlayerController.fromVideoId(
-    videoId: widget.videoId,
-    autoPlay: true,
-    params: const YoutubePlayerParams(
-      showControls: true,
-      showFullscreenButton: true,
-      mute: false,
-      origin: 'https://www.youtube-nocookie.com',
-    ),
-  );
-
-  @override
-  void dispose() {
-    yt.close();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      insetPadding: const EdgeInsets.all(8),
-      backgroundColor: Colors.black,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
-          child: Row(children: [
-            const Expanded(
-              child: Text('🎂 Happy Birthday 🎉',
-                  style: TextStyle(color: Colors.white, fontSize: 16)),
-            ),
-            IconButton(
-              icon: const Icon(Icons.close, color: Colors.white),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ]),
-        ),
-        ClipRRect(
-          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
-          child: YoutubePlayer(controller: yt, aspectRatio: 16 / 9),
-        ),
-      ]),
-    );
-  }
-}
-
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
   @override
@@ -324,7 +272,6 @@ class _HomePageState extends State<HomePage>
       msgKey = isBirthday ? 'bday' : greetKey(currentPeriod);
     });
     _syncDay();
-    // লগইন থাকলে জন্মদিনের লিংক ফোনে জমিয়ে রাখি
     if (loggedIn) _bdayLink();
     if (isBirthday) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _bdayShow());
@@ -360,9 +307,10 @@ class _HomePageState extends State<HomePage>
       Sfx.play(Snd.birthday);
       return;
     }
-    await showDialog(
-      context: context,
-      builder: (_) => BdayPlayerDialog(videoId: id),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => SongPlayerPage(videoId: id, title: 'Happy Birthday 🎂')),
     );
   }
 
@@ -536,6 +484,22 @@ class _HomePageState extends State<HomePage>
                     ],
                   ),
                 ),
+                if (loggedIn) ...[
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.lock_reset, color: Color(0xFFD9446F)),
+                    title: Text(tx(lang, 'Change password', 'পাসওয়ার্ড বদলান',
+                        'Palitan ang password')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ChangePasswordPage(lang: lang)));
+                    },
+                  ),
+                ],
               ],
             ),
           ),
