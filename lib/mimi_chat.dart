@@ -5,12 +5,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'media_widgets.dart';
 import 'rich_text.dart';
 import 'sfx.dart';
+import 'song_player.dart';
 import 'typing_dots.dart';
 
 class Msg {
@@ -95,8 +95,6 @@ class _MimiChatPageState extends State<MimiChatPage> {
   Uint8List? photoBytes;
   bool photoTried = false;
   int _exchanges = 0;
-  YoutubePlayerController? yt;
-  String? nowPlaying;
   Lang get l => widget.lang;
 
   String get _key => 'mimi_hist_${FirebaseAuth.instance.currentUser?.uid ?? 'x'}';
@@ -123,7 +121,6 @@ class _MimiChatPageState extends State<MimiChatPage> {
 
   @override
   void dispose() {
-    yt?.close();
     ctrl.dispose();
     scroll.dispose();
     super.dispose();
@@ -175,7 +172,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
     if (mounted) setState(() {});
   }
 
-  // ---------- গান ----------
+  // ---------- গান (পুরো স্ক্রিনে) ----------
   Future<String?> _playSong(String wanted) async {
     try {
       final s = await FirebaseFirestore.instance.collection('config').doc('mimi').get();
@@ -190,66 +187,15 @@ class _MimiChatPageState extends State<MimiChatPage> {
           orElse: () => null);
       if (hit == null) return null;
       final id = youtubeId(hit.url);
-      if (id == null) return null;
-      yt?.close();
-      yt = YoutubePlayerController.fromVideoId(
-        videoId: id,
-        autoPlay: true,
-        params: const YoutubePlayerParams(
-          showControls: true,
-          showFullscreenButton: false,
-          mute: false,
-          origin: 'https://www.youtube-nocookie.com',
-        ),
+      if (id == null || !mounted) return null;
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SongPlayerPage(videoId: id, title: hit!.name)),
       );
-      nowPlaying = hit.name;
-      if (mounted) setState(() {});
       return hit.name;
     } catch (_) {
       return null;
     }
-  }
-
-  void _stopSong() {
-    yt?.close();
-    setState(() {
-      yt = null;
-      nowPlaying = null;
-    });
-  }
-
-  Widget miniPlayer() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      decoration: BoxDecoration(
-          color: Colors.black, borderRadius: BorderRadius.circular(14)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
-          child: Row(children: [
-            const Text('🎵 ', style: TextStyle(fontSize: 14)),
-            Expanded(
-              child: Text(nowPlaying ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 13)),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close, color: Colors.white, size: 18),
-              onPressed: _stopSong,
-            ),
-          ]),
-        ),
-        ClipRRect(
-          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14)),
-          child: SizedBox(
-            height: 150,
-            child: YoutubePlayer(controller: yt!, aspectRatio: 16 / 9),
-          ),
-        ),
-      ]),
-    );
   }
 
   void _newChat() {
@@ -326,13 +272,16 @@ class _MimiChatPageState extends State<MimiChatPage> {
       reply = reply.replaceAll('[[CREATOR_PHOTO]]', '').trim();
 
       final pm = RegExp(r'\[\[PLAY:(.+?)\]\]').firstMatch(reply);
+      String? played;
+      bool songFailed = false;
       if (pm != null) {
         final wanted = pm.group(1)!;
         reply = reply.replaceAll(RegExp(r'\[\[PLAY:.+?\]\]'), '').trim();
-        final played = await _playSong(wanted);
+        played = await _playSong(wanted);
         if (played != null) {
           reply = '$reply\n🎵 $played'.trim();
         } else {
+          songFailed = true;
           reply =
               '$reply\n⚠️ ${tx(l, 'Could not play this song.', 'গানটা চালানো গেল না।', 'Hindi ma-play ang kanta.')}'
                   .trim();
@@ -344,7 +293,7 @@ class _MimiChatPageState extends State<MimiChatPage> {
         photoTried = false;
         await _ensurePhoto();
       }
-      Sfx.play(Snd.receive);
+      if (played == null || songFailed) Sfx.play(Snd.receive);
       conv.msgs.add(Msg('assistant', reply, photo: wantPhoto && photoBytes != null));
       _memorize(conv);
     } catch (e) {
@@ -490,7 +439,6 @@ class _MimiChatPageState extends State<MimiChatPage> {
       ),
       body: SafeArea(
         child: Column(children: [
-          if (yt != null) miniPlayer(),
           Expanded(
             child: ListView(
               controller: scroll,
