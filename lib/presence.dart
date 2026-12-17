@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import 'firebase_config.dart';
+import 'game_hub.dart';
 
 String? roleOf(User? u) {
   final e = (u?.email ?? '').toLowerCase();
@@ -26,6 +27,7 @@ class Presence with WidgetsBindingObserver {
     _started = true;
     WidgetsBinding.instance.addObserver(this);
     FirebaseAuth.instance.authStateChanges().listen(_onAuth);
+    GameService.init();
   }
 
   void _onAuth(User? u) {
