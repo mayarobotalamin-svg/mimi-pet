@@ -22,7 +22,7 @@ import 'push_service.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
-bool forceNewYear = false; // true করলে নববর্ষের দৃশ্য দেখা যাবে
+bool forceNewYear = true; // true করলে নববর্ষের দৃশ্য দেখা যাবে
 Period? forcePeriod = null; // যেমন: Period.night
 
 Future<void> main() async {
