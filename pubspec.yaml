@@ -1,7 +1,7 @@
 name: mimi_pet
 description: MIMI, a tiny virtual pet
 publish_to: 'none'
-version: 0.9.0+9
+version: 1.0.0+10
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -13,6 +13,7 @@ dependencies:
   firebase_core: ^4.0.0
   firebase_auth: ^6.0.0
   cloud_firestore: ^6.0.0
+  firebase_messaging: ^16.0.0
   http: ^1.2.0
   image_picker: ^1.1.0
   audioplayers: ^6.1.0
