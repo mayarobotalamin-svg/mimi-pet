@@ -24,8 +24,49 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --project-name mimi_pet --org com.mimi .
 
-      - name: Permissions (internet, mic, camera, calls)
-        run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.BLUETOOTH"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+      - name: Permissions (internet, mic, camera, calls, notifications)
+        run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.BLUETOOTH"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+
+      - name: Notification channels (calls, messages, games)
+        run: |
+          F=$(find android/app/src/main -name 'MainActivity.kt' | head -n 1)
+          test -n "$F" || exit 0
+          PKG=$(grep -m1 '^package ' "$F" | sed 's/package //;s/;//')
+          cat > "$F" <<EOF
+          package $PKG
+
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.media.AudioAttributes
+          import android.media.RingtoneManager
+          import android.os.Build
+          import android.os.Bundle
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity : FlutterActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val nm = getSystemService(NotificationManager::class.java)
+                      val ring = NotificationChannel("mimi_calls", "Calls", NotificationManager.IMPORTANCE_HIGH)
+                      ring.description = "Incoming calls"
+                      ring.enableVibration(true)
+                      val attrs = AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIC)
+                          .build()
+                      ring.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), attrs)
+                      nm.createNotificationChannel(ring)
+                      val msg = NotificationChannel("mimi_msgs", "Messages", NotificationManager.IMPORTANCE_HIGH)
+                      msg.description = "New messages"
+                      nm.createNotificationChannel(msg)
+                      val game = NotificationChannel("mimi_games", "Game requests", NotificationManager.IMPORTANCE_HIGH)
+                      game.description = "Game invitations"
+                      nm.createNotificationChannel(game)
+                  }
+              }
+          }
+          EOF
 
       - name: Set minSdk for Firebase
         run: |
