@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'notify.dart';
 import 'presence.dart';
+import 'push_service.dart';
 
 class SessionGuard {
   static StreamSubscription? _sub;
@@ -39,7 +40,6 @@ class SessionGuard {
     var sid = prefs.getString(key);
     final ref = FirebaseFirestore.instance.collection('sessions').doc(role);
 
-    // নতুন লগইন: এই ডিভাইস নিজেকে "বর্তমান ডিভাইস" ঘোষণা করে
     if (sid == null) {
       sid = _newSid();
       await prefs.setString(key, sid);
@@ -60,6 +60,7 @@ class SessionGuard {
     _sid = null;
     await _sub?.cancel();
     _sub = null;
+    await Push.clearToken();
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {}
