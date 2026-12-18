@@ -58,19 +58,22 @@ class _AdminPageState extends State<AdminPage> {
     setState(() => photo = base64Encode(bytes));
   }
 
-  int get validSongs => songs.text
-      .split('\n')
-      .where((l) => l.trim().isNotEmpty && l.indexOf('=') > 0 && l.substring(l.indexOf('=') + 1).trim().isNotEmpty)
-      .length;
+  bool _okLine(String l) =>
+      l.trim().isNotEmpty && l.indexOf('=') > 0 && l.substring(l.indexOf('=') + 1).trim().isNotEmpty;
 
-  int get badSongLines => songs.text
-      .split('\n')
-      .where((l) => l.trim().isNotEmpty && !(l.indexOf('=') > 0 && l.substring(l.indexOf('=') + 1).trim().isNotEmpty))
-      .length;
+  int get validSongs => songs.text.split('\n').where(_okLine).length;
 
-  bool get hasBirthday => songs.text
-      .split('\n')
-      .any((l) => l.indexOf('=') > 0 && l.substring(0, l.indexOf('=')).toLowerCase().contains('birthday'));
+  int get badSongLines =>
+      songs.text.split('\n').where((l) => l.trim().isNotEmpty && !_okLine(l)).length;
+
+  bool _hasName(List<String> words) => songs.text.split('\n').any((l) {
+        if (l.indexOf('=') <= 0) return false;
+        final n = l.substring(0, l.indexOf('=')).toLowerCase();
+        return words.any(n.contains);
+      });
+
+  bool get hasBirthday => _hasName(['birthday']);
+  bool get hasNewYear => _hasName(['new year', 'newyear', 'নতুন বছর', 'নববর্ষ']);
 
   Future<void> save() async {
     setState(() => saving = true);
@@ -167,19 +170,22 @@ class _AdminPageState extends State<AdminPage> {
                         'One song per line:  name = YouTube link\n'
                         'Example:  সোরা = https://youtu.be/xxxxxxxxxxx\n\n'
                         'Birthday video (plays big on 31 May):\n'
-                        'birthday song = https://youtu.be/xxxxxxxxxxx',
+                        'birthday song = https://youtu.be/xxxxxxxxxxx\n\n'
+                        'New Year video (plays big on 1 January):\n'
+                        'new year song = https://youtu.be/xxxxxxxxxxx',
                         style: TextStyle(color: Colors.black54)),
                     const SizedBox(height: 8),
                     TextField(
                       controller: songs,
                       maxLines: 14,
                       onChanged: (_) => setState(() {}),
-                      decoration: _dec('birthday song = https://youtu.be/xxxxxxxxxxx'),
+                      decoration: _dec('new year song = https://youtu.be/xxxxxxxxxxx'),
                     ),
                     const SizedBox(height: 8),
                     Text('✅ $validSongs song(s) ready'
                         '${badSongLines > 0 ? '   ⚠️ $badSongLines line(s) missing "=" or link' : ''}'),
                     Text(hasBirthday ? '🎂 Birthday song is set' : '🎂 No birthday song yet'),
+                    Text(hasNewYear ? '🎆 New Year song is set' : '🎆 No New Year song yet'),
                     const SizedBox(height: 8),
                     const Text(
                         'Then ask MIMI: "play সোরা" and she will play it inside the chat.',
