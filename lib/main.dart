@@ -18,9 +18,11 @@ import 'session_guard.dart';
 import 'song_player.dart';
 import 'change_password.dart';
 import 'privacy_lock.dart';
+import 'push_service.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
+bool forceNewYear = true; // true করলে নববর্ষের দৃশ্য দেখা যাবে
 Period? forcePeriod = null; // যেমন: Period.night
 
 Future<void> main() async {
@@ -30,6 +32,7 @@ Future<void> main() async {
   SessionGuard.init();
   CallService.init();
   Notify.init();
+  Push.init();
   runApp(const MimiApp());
 }
 
@@ -117,6 +120,8 @@ const Map<Lang, Map<String, String>> strings = {
     'sleepyHint': 'Yaaawn... I am sleepy 🥱 Put me to bed?',
     'bday': 'Happy Birthday, Fei! 🎂🎉💖',
     'bdayBtn': '🎂 Play birthday song',
+    'ny': 'Happy New Year {y}! 🎆🥳💖',
+    'nyBtn': '🎆 Play New Year song',
     'feed': '🍓 Feed',
     'play': '🎾 Play',
     'sleep': '🌙 Sleep',
@@ -145,6 +150,8 @@ const Map<Lang, Map<String, String>> strings = {
     'sleepyHint': 'আ-আ-আ... ঘুম পাচ্ছে 🥱 আমাকে ঘুম পাড়াবে?',
     'bday': 'শুভ জন্মদিন, Fei! 🎂🎉💖',
     'bdayBtn': '🎂 জন্মদিনের গান বাজাও',
+    'ny': 'শুভ নববর্ষ {y}! 🎆🥳💖',
+    'nyBtn': '🎆 নতুন বছরের গান বাজাও',
     'feed': '🍓 খাওয়াও',
     'play': '🎾 খেলো',
     'sleep': '🌙 ঘুমাও',
@@ -173,6 +180,8 @@ const Map<Lang, Map<String, String>> strings = {
     'sleepyHint': 'Haaay... inaantok na ako 🥱 Patulugin mo na ako?',
     'bday': 'Maligayang kaarawan, Fei! 🎂🎉💖',
     'bdayBtn': '🎂 I-play ang birthday song',
+    'ny': 'Manigong Bagong Taon {y}! 🎆🥳💖',
+    'nyBtn': '🎆 I-play ang New Year song',
     'feed': '🍓 Pakainin',
     'play': '🎾 Laro',
     'sleep': '🌙 Tulog',
@@ -208,7 +217,8 @@ class _HomePageState extends State<HomePage>
   late final AnimationController confetti =
       AnimationController(vsync: this, duration: const Duration(seconds: 5));
 
-  String t(String k) => strings[lang]![k]!;
+  String t(String k) =>
+      strings[lang]![k]!.replaceAll('{y}', '${DateTime.now().year}');
 
   Period get currentPeriod => forcePeriod ?? periodOf(DateTime.now().hour);
 
@@ -216,6 +226,12 @@ class _HomePageState extends State<HomePage>
     if (forceBirthday) return true;
     final n = DateTime.now();
     return n.month == 5 && n.day == 31;
+  }
+
+  bool get isNewYear {
+    if (forceNewYear) return true;
+    final n = DateTime.now();
+    return n.month == 1 && n.day == 1;
   }
 
   @override
@@ -270,17 +286,22 @@ class _HomePageState extends State<HomePage>
         }
       }
       _lastPeriod = currentPeriod;
-      msgKey = isBirthday ? 'bday' : greetKey(currentPeriod);
+      msgKey = isBirthday ? 'bday' : (isNewYear ? 'ny' : greetKey(currentPeriod));
     });
     _syncDay();
-    if (loggedIn) _bdayLink();
+    if (loggedIn) {
+      _bdayLink();
+      _nyLink();
+    }
     if (isBirthday) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _bdayShow());
+    } else if (isNewYear) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _nyShow(auto: true));
     }
   }
 
-  // ---------- জন্মদিনের গান ----------
-  Future<String?> _bdayLink() async {
+  // ---------- বিশেষ দিনের গান (অ্যাডমিন প্যানেলের তালিকা থেকে) ----------
+  Future<String?> _linkFor(String prefKey, List<String> words) async {
     final p = prefs ?? await SharedPreferences.getInstance();
     prefs = p;
     if (loggedIn) {
@@ -288,17 +309,22 @@ class _HomePageState extends State<HomePage>
         final s = await FirebaseFirestore.instance.collection('config').doc('mimi').get();
         final songs = parseSongs((s.data()?['songs'] as String?) ?? '');
         for (final x in songs) {
-          if (x.name.toLowerCase().contains('birthday')) {
-            await p.setString('bdayLink', x.url);
+          final n = x.name.toLowerCase();
+          if (words.any((w) => n.contains(w))) {
+            await p.setString(prefKey, x.url);
             return x.url;
           }
         }
-        await p.remove('bdayLink');
+        await p.remove(prefKey);
         return null;
       } catch (_) {}
     }
-    return p.getString('bdayLink');
+    return p.getString(prefKey);
   }
+
+  Future<String?> _bdayLink() => _linkFor('bdayLink', ['birthday']);
+  Future<String?> _nyLink() =>
+      _linkFor('nyLink', ['new year', 'newyear', 'নতুন বছর', 'নববর্ষ']);
 
   Future<void> _bdayShow() async {
     final link = await _bdayLink();
@@ -312,6 +338,27 @@ class _HomePageState extends State<HomePage>
       context,
       MaterialPageRoute(
           builder: (_) => SongPlayerPage(videoId: id, title: 'Happy Birthday 🎂')),
+    );
+  }
+
+  // auto = অ্যাপ খুললে নিজে থেকে (দিনে একবার), নইলে বাটন চাপলে
+  Future<void> _nyShow({bool auto = false}) async {
+    final p = prefs ?? await SharedPreferences.getInstance();
+    prefs = p;
+    final yr = '${DateTime.now().year}';
+    if (auto && !forceNewYear && p.getString('nyShown') == yr) return;
+    final link = await _nyLink();
+    final id = link == null ? null : youtubeId(link);
+    if (!mounted) return;
+    if (auto) await p.setString('nyShown', yr);
+    if (id == null) {
+      Sfx.play(Snd.birthday);
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => SongPlayerPage(videoId: id, title: 'Happy New Year 🎆')),
     );
   }
 
@@ -329,7 +376,7 @@ class _HomePageState extends State<HomePage>
   double _c(double v) => v.clamp(0, 100).toDouble();
 
   void _syncDay() {
-    if (isBirthday) {
+    if (isBirthday || isNewYear) {
       if (!confetti.isAnimating) confetti.repeat();
     } else if (confetti.isAnimating) {
       confetti.stop();
@@ -355,7 +402,7 @@ class _HomePageState extends State<HomePage>
       }
       if (p != _lastPeriod) {
         _lastPeriod = p;
-        if (!sleeping && !isBirthday) msgKey = greetKey(p);
+        if (!sleeping && !isBirthday && !isNewYear) msgKey = greetKey(p);
       } else if (p == Period.night &&
           !sleeping &&
           energy < 60 &&
@@ -534,6 +581,7 @@ class _HomePageState extends State<HomePage>
       setState(() {});
       if (ok != true) return;
       _bdayLink();
+      _nyLink();
     }
     if (!mounted) return;
     if (which == 'voice') {
@@ -545,7 +593,6 @@ class _HomePageState extends State<HomePage>
               'Malapit na ang voice chat 🎤'))));
       return;
     }
-    // পাসওয়ার্ড সেট থাকলে Al-Amin / Fei-র চ্যাটে ঢোকার আগে আনলক
     if (which == 'human' && await PrivacyLock.isSet()) {
       if (!mounted) return;
       final ok = await PrivacyLock.askUnlock(context, lang);
@@ -595,6 +642,7 @@ class _HomePageState extends State<HomePage>
           TextButton(
               style: night ? TextButton.styleFrom(foregroundColor: Colors.white70) : null,
               onPressed: () async {
+                await Push.clearToken();
                 await FirebaseAuth.instance.signOut();
                 if (mounted) setState(() {});
               },
@@ -633,17 +681,20 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
-    final period = currentPeriod;
-    final night = period == Period.night;
     final bday = isBirthday;
+    final ny = isNewYear && !bday;
+    final period = ny ? Period.night : currentPeriod;
+    final night = period == Period.night;
     final titleColor = night ? Colors.white : const Color(0xFFD9446F);
+    final colors =
+        ny ? const [Color(0xFF0B1033), Color(0xFF3B2667)] : bgColors(period);
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: bgColors(period),
+            colors: colors,
           ),
         ),
         child: Stack(children: [
@@ -690,6 +741,15 @@ class _HomePageState extends State<HomePage>
                       label: Text(t('bdayBtn')),
                     ),
                   ),
+                if (ny)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: FilledButton.icon(
+                      onPressed: () => _nyShow(),
+                      icon: const Icon(Icons.celebration),
+                      label: Text(t('nyBtn')),
+                    ),
+                  ),
                 Expanded(
                   child: Stack(children: [
                     Positioned.fill(
@@ -708,7 +768,7 @@ class _HomePageState extends State<HomePage>
                               child: CustomPaint(
                                   size: const Size(
                                       double.infinity, double.infinity),
-                                  painter: MimiPainter(face, party: bday)),
+                                  painter: MimiPainter(face, party: bday, newYear: ny)),
                             );
                           },
                         ),
@@ -748,6 +808,12 @@ class _HomePageState extends State<HomePage>
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(painter: ConfettiPainter(confetti)),
+              ),
+            ),
+          if (ny)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(painter: FireworksPainter(confetti)),
               ),
             ),
         ]),
@@ -852,11 +918,54 @@ class ConfettiPainter extends CustomPainter {
   bool shouldRepaint(covariant ConfettiPainter old) => false;
 }
 
+// ---------------- নববর্ষের আতশবাজি ----------------
+class FireworksPainter extends CustomPainter {
+  final Animation<double> anim;
+  FireworksPainter(this.anim) : super(repaint: anim);
+  static const cols = [
+    Color(0xFFFF4F8B),
+    Color(0xFFFFC107),
+    Color(0xFF4FC3F7),
+    Color(0xFF81C784),
+    Color(0xFFBA68C8),
+    Color(0xFFFFFFFF),
+  ];
+
+  @override
+  void paint(Canvas c, Size s) {
+    for (int k = 0; k < 4; k++) {
+      final x = anim.value * 2 + k * 0.25;
+      final ph = x % 1.0;
+      final cycle = x.floor();
+      final rnd = Random(k * 17 + cycle * 3);
+      final cx = s.width * (0.15 + 0.7 * rnd.nextDouble());
+      final cy = s.height * (0.1 + 0.35 * rnd.nextDouble());
+      final col = cols[rnd.nextInt(cols.length)];
+      final radius = ph * s.width * 0.2;
+      final alpha = (1.0 - ph).clamp(0.0, 1.0).toDouble();
+      final paint = Paint()
+        ..color = col.withOpacity(alpha)
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round;
+      for (int i = 0; i < 14; i++) {
+        final a = 2 * pi * i / 14;
+        final p1 = Offset(cx + cos(a) * radius * 0.7, cy + sin(a) * radius * 0.7);
+        final p2 = Offset(cx + cos(a) * radius, cy + sin(a) * radius);
+        c.drawLine(p1, p2, paint);
+        c.drawCircle(p2, 2, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant FireworksPainter old) => false;
+}
+
 // ---------------- MIMI ----------------
 class MimiPainter extends CustomPainter {
   final Face face;
-  final bool party;
-  MimiPainter(this.face, {this.party = false});
+  final bool party, newYear;
+  MimiPainter(this.face, {this.party = false, this.newYear = false});
 
   @override
   void paint(Canvas c, Size s) {
@@ -1027,6 +1136,7 @@ class MimiPainter extends CustomPainter {
             0, pi, false, line);
     }
 
+    // জন্মদিনের পার্টি টুপি
     if (party) {
       final base = cy - r * 0.93;
       final hat = Path()
@@ -1047,6 +1157,40 @@ class MimiPainter extends CustomPainter {
             ..strokeWidth = 5);
       c.drawCircle(Offset(cx, cy - r * 1.65), r * 0.08,
           Paint()..color = const Color(0xFFFFC107));
+    }
+
+    // নববর্ষের টপ হ্যাট ও বো টাই
+    if (newYear) {
+      final hatCol = Paint()..color = const Color(0xFF2B2B3A);
+      final gold = Paint()..color = const Color(0xFFFFC107);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTRB(cx - r * 0.3, cy - r * 1.5, cx + r * 0.3, cy - r * 0.93),
+              Radius.circular(r * 0.06)),
+          hatCol);
+      c.drawRect(
+          Rect.fromLTRB(cx - r * 0.3, cy - r * 1.12, cx + r * 0.3, cy - r * 0.98), gold);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                  center: Offset(cx, cy - r * 0.93), width: r * 0.95, height: r * 0.1),
+              Radius.circular(r * 0.05)),
+          hatCol);
+      final by = cy + r * 0.98;
+      final red = Paint()..color = const Color(0xFFE53935);
+      final bowL = Path()
+        ..moveTo(cx, by)
+        ..lineTo(cx - r * 0.24, by - r * 0.13)
+        ..lineTo(cx - r * 0.24, by + r * 0.13)
+        ..close();
+      final bowR = Path()
+        ..moveTo(cx, by)
+        ..lineTo(cx + r * 0.24, by - r * 0.13)
+        ..lineTo(cx + r * 0.24, by + r * 0.13)
+        ..close();
+      c.drawPath(bowL, red);
+      c.drawPath(bowR, red);
+      c.drawCircle(Offset(cx, by), r * 0.06, Paint()..color = const Color(0xFFB71C1C));
     }
   }
 
