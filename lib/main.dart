@@ -22,7 +22,7 @@ import 'push_service.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
-bool forceNewYear = true; // true করলে নববর্ষের দৃশ্য দেখা যাবে
+bool forceNewYear = false; // true করলে নববর্ষের দৃশ্য দেখা যাবে
 Period? forcePeriod = null; // যেমন: Period.night
 
 Future<void> main() async {
@@ -497,6 +497,12 @@ class _HomePageState extends State<HomePage>
     _save();
   }
 
+  Future<void> _logout() async {
+    await Push.clearToken();
+    await FirebaseAuth.instance.signOut();
+    if (mounted) setState(() {});
+  }
+
   void openSettings() {
     showModalBottomSheet(
       context: context,
@@ -556,6 +562,16 @@ class _HomePageState extends State<HomePage>
                       onTap: () {
                         Navigator.pop(ctx);
                         PrivacyLock.openSettings(context, lang);
+                      },
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.logout, color: Colors.red),
+                      title: Text(tx(lang, 'Log out', 'লগআউট', 'Log out'),
+                          style: const TextStyle(color: Colors.red)),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _logout();
                       },
                     ),
                   ],
@@ -638,15 +654,6 @@ class _HomePageState extends State<HomePage>
             () => openFeature('human'),
             night),
         if (isAdmin) _ob('🔧 Admin', () => openFeature('admin'), night),
-        if (loggedIn)
-          TextButton(
-              style: night ? TextButton.styleFrom(foregroundColor: Colors.white70) : null,
-              onPressed: () async {
-                await Push.clearToken();
-                await FirebaseAuth.instance.signOut();
-                if (mounted) setState(() {});
-              },
-              child: Text(tx(lang, 'Log out', 'লগআউট', 'Log out'))),
       ],
     );
   }
