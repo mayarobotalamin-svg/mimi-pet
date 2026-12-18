@@ -1,17 +1,24 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'call_service.dart';
+import 'celebration.dart';
 import 'chess.dart';
 import 'connect4.dart';
 import 'dots.dart';
 import 'firebase_config.dart';
+import 'game_seed.dart';
+import 'hide_seek.dart';
 import 'ludo.dart';
 import 'main.dart';
+import 'memory_match.dart';
+import 'number_guess.dart';
 import 'presence.dart';
 import 'sfx.dart';
+import 'word_chain.dart';
 import 'xox.dart';
 
 DocumentReference<Map<String, dynamic>> get gameRef =>
@@ -19,7 +26,7 @@ DocumentReference<Map<String, dynamic>> get gameRef =>
 
 String nameOfRole(String role) => role == 'admin' ? 'Al-Amin' : 'Fei';
 
-const gameTypes = ['chess', 'xox', 'c4', 'ludo', 'dots'];
+const gameTypes = ['chess', 'xox', 'c4', 'ludo', 'dots', 'mem', 'num', 'word', 'hide'];
 
 String gameName(String type, Lang l) {
   switch (type) {
@@ -31,6 +38,14 @@ String gameName(String type, Lang l) {
       return tx(l, '4 in a Row', '৪ ইন আ রো', '4 in a Row');
     case 'ludo':
       return tx(l, 'Ludo', 'লুডু', 'Ludo');
+    case 'mem':
+      return tx(l, 'Memory Match', 'মেমরি ম্যাচ', 'Memory Match');
+    case 'num':
+      return tx(l, 'Number Guess', 'সংখ্যা অনুমান', 'Hulaan ang Numero');
+    case 'word':
+      return tx(l, 'Word Chain', 'শব্দ শিকল', 'Word Chain');
+    case 'hide':
+      return tx(l, 'Hide & Seek', 'লুকোচুরি', 'Taguan');
     default:
       return 'Dots & Boxes';
   }
@@ -46,6 +61,14 @@ String gameEmoji(String type) {
       return '🔴🟡';
     case 'ludo':
       return '🎲';
+    case 'mem':
+      return '🧠';
+    case 'num':
+      return '🔢';
+    case 'word':
+      return '🔤';
+    case 'hide':
+      return '🙈';
     default:
       return '🔲';
   }
@@ -68,6 +91,14 @@ String? gameResult(String type, List<String> moves) {
       return ludoResult(moves);
     case 'dots':
       return dotsResult(moves);
+    case 'mem':
+      return memResult(moves);
+    case 'num':
+      return numResult(moves);
+    case 'word':
+      return wordResult(moves);
+    case 'hide':
+      return hideResult(moves);
     default:
       return chessResult(moves);
   }
@@ -78,6 +109,8 @@ int turnOf(String type, List<String> moves) {
   if (gameResult(type, moves) != null) return -1;
   if (type == 'ludo') return ludoTurn(moves);
   if (type == 'dots') return dotsTurn(moves);
+  if (type == 'mem') return memTurn(moves);
+  if (type == 'hide') return hideTurn(moves);
   return moves.length % 2;
 }
 
@@ -91,6 +124,14 @@ String? botMoveFor(String type, List<String> moves) {
       return ludoBotMove(moves);
     case 'dots':
       return dotsBotMove(moves);
+    case 'mem':
+      return memBotMove(moves);
+    case 'num':
+      return numBotMove(moves);
+    case 'word':
+      return wordBotMove(moves);
+    case 'hide':
+      return hideBotMove(moves);
     default:
       return chessBotMove(moves);
   }
@@ -323,6 +364,7 @@ class _GameHubPageState extends State<GameHubPage> {
       'status': 'invite',
       'moves': <String>[],
       'first': 'host',
+      'seed': Random().nextInt(1 << 30),
       'ts': FieldValue.serverTimestamp(),
     }).catchError((_) {});
     Navigator.push(
@@ -417,6 +459,7 @@ class _GameRoomState extends State<GameRoom> {
   bool botFirstMe = true;
   bool thinking = false;
   bool soundedResult = false;
+  bool celebrate = false;
   bool closed = false;
   int _lastCount = 0;
   StreamSubscription? sub;
@@ -443,6 +486,7 @@ class _GameRoomState extends State<GameRoom> {
         });
       }
     } else {
+      gameSeed = Random().nextInt(1 << 30);
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybeBot());
     }
   }
@@ -477,6 +521,7 @@ class _GameRoomState extends State<GameRoom> {
     }
     final mv = ((d['moves'] as List?) ?? []).map((e) => '$e').toList();
     setState(() {
+      gameSeed = (d['seed'] as num?)?.toInt() ?? 0;
       status = st;
       first = '${d['first'] ?? 'host'}';
       final grew = mv.length > _lastCount;
@@ -496,7 +541,8 @@ class _GameRoomState extends State<GameRoom> {
     if (r != null && !soundedResult) {
       soundedResult = true;
       final won = r != 'draw' && ((r == 'first') == iAmFirst);
-      Sfx.play(r == 'draw' ? Snd.shy : (won ? Snd.play : Snd.annoyed));
+      Sfx.play(r == 'draw' ? Snd.shy : (won ? Snd.birthday : Snd.annoyed));
+      if (won && mounted) setState(() => celebrate = true);
     }
     if (r == null) soundedResult = false;
   }
@@ -528,7 +574,10 @@ class _GameRoomState extends State<GameRoom> {
     if (turn != botIdx) return;
     setState(() => thinking = true);
     botTimer?.cancel();
-    botTimer = Timer(Duration(milliseconds: type == 'ludo' ? 900 : 600), () {
+    final delay = type == 'ludo'
+        ? 900
+        : (type == 'hide' && moves.isEmpty ? 2500 : (type == 'word' || type == 'mem' ? 900 : 600));
+    botTimer = Timer(Duration(milliseconds: delay), () {
       if (!mounted) return;
       final m = botMoveFor(type, moves);
       setState(() {
@@ -543,11 +592,14 @@ class _GameRoomState extends State<GameRoom> {
 
   Future<void> _again() async {
     soundedResult = false;
+    celebrate = false;
+    final newSeed = Random().nextInt(1 << 30);
     if (widget.online) {
       try {
         await gameRef.update({
           'moves': <String>[],
           'first': first == 'host' ? 'guest' : 'host',
+          'seed': newSeed,
           'status': 'playing',
         });
       } catch (e) {
@@ -556,6 +608,7 @@ class _GameRoomState extends State<GameRoom> {
     } else {
       botTimer?.cancel();
       setState(() {
+        gameSeed = newSeed;
         moves = [];
         botFirstMe = !botFirstMe;
         thinking = false;
@@ -605,6 +658,14 @@ class _GameRoomState extends State<GameRoom> {
         return DotsView(moves: moves, enabled: myTurn, onMove: _move);
       case 'ludo':
         return LudoView(moves: moves, me: myIdx, enabled: myTurn, onMove: _move);
+      case 'mem':
+        return MemView(moves: moves, enabled: myTurn, onMove: _move);
+      case 'num':
+        return NumView(moves: moves, enabled: myTurn, myIdx: myIdx, lang: l, onMove: _move);
+      case 'word':
+        return WordView(moves: moves, enabled: myTurn, lang: l, onMove: _move);
+      case 'hide':
+        return HideView(moves: moves, me: myIdx, enabled: myTurn, lang: l, onMove: _move);
       default:
         return ChessView(moves: moves, iAmWhite: iAmFirst, enabled: myTurn, onMove: _move);
     }
@@ -616,8 +677,15 @@ class _GameRoomState extends State<GameRoom> {
         return iAmFirst ? '❌' : '⭕';
       case 'c4':
         return iAmFirst ? '🔴' : '🟡';
+      case 'hide':
+        return iAmFirst
+            ? tx(l, 'the Hider 🫣', 'লুকানোর দলে 🫣', 'ang Magtatago 🫣')
+            : tx(l, 'the Seeker 🔍', 'খোঁজার দলে 🔍', 'ang Maghahanap 🔍');
       case 'ludo':
       case 'dots':
+      case 'mem':
+      case 'num':
+      case 'word':
         return iAmFirst ? '🔴' : '🔵';
       default:
         return iAmFirst ? tx(l, 'White', 'সাদা', 'Puti') : tx(l, 'Black', 'কালো', 'Itim');
@@ -660,48 +728,62 @@ class _GameRoomState extends State<GameRoom> {
           title: Text('${gameName(type, l)} · $opp'),
           backgroundColor: Colors.transparent,
         ),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                    color: Colors.white, borderRadius: BorderRadius.circular(16)),
-                child: Text(banner,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              ),
-              if (!waiting)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(tx(l, 'You are $sym', 'আপনি $sym', 'Ikaw ay $sym'),
-                      style: const TextStyle(color: Colors.black54)),
+        body: Stack(children: [
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                      color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                  child: Text(banner,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                 ),
-              Expanded(
-                child: Center(
-                  child: waiting ? const CircularProgressIndicator() : _boardView(),
-                ),
-              ),
-              Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                if (res != null)
-                  FilledButton.icon(
-                    onPressed: _again,
-                    icon: const Icon(Icons.replay),
-                    label: Text(tx(l, 'Play again', 'আবার খেলুন', 'Laro ulit')),
+                if (!waiting)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(tx(l, 'You are $sym', 'আপনি $sym', 'Ikaw ay $sym'),
+                        style: const TextStyle(color: Colors.black54)),
                   ),
-                OutlinedButton.icon(
-                  onPressed: _leave,
-                  icon: const Icon(Icons.exit_to_app),
-                  label: Text(waiting
-                      ? tx(l, 'Cancel', 'বাতিল', 'Kanselahin')
-                      : tx(l, 'Leave', 'বের হন', 'Umalis')),
+                Expanded(
+                  child: Center(
+                    child: waiting ? const CircularProgressIndicator() : _boardView(),
+                  ),
                 ),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                  if (res != null)
+                    FilledButton.icon(
+                      onPressed: _again,
+                      icon: const Icon(Icons.replay),
+                      label: Text(tx(l, 'Play again', 'আবার খেলুন', 'Laro ulit')),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: _leave,
+                    icon: const Icon(Icons.exit_to_app),
+                    label: Text(waiting
+                        ? tx(l, 'Cancel', 'বাতিল', 'Kanselahin')
+                        : tx(l, 'Leave', 'বের হন', 'Umalis')),
+                  ),
+                ]),
               ]),
-            ]),
+            ),
           ),
-        ),
+          if (celebrate)
+            Positioned.fill(
+              child: WinCelebration(
+                title: tx(l, 'You won! 🎉', 'আপনি জিতেছেন! 🎉', 'Panalo ka! 🎉'),
+                subtitle: tx(l, 'MIMI is clapping for you 👏🌸', 'MIMI আপনার জন্য হাততালি দিচ্ছে 👏🌸',
+                    'Pumapalakpak si MIMI para sa iyo 👏🌸'),
+                tapText: tx(l, 'Tap to continue', 'চালিয়ে যেতে ট্যাপ করুন', 'I-tap para magpatuloy'),
+                onClose: () {
+                  if (mounted) setState(() => celebrate = false);
+                },
+              ),
+            ),
+        ]),
       ),
     );
   }
