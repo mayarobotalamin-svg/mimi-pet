@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -121,14 +124,25 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: flutter build apk --release --split-per-abi
+        run: >
+          flutter build apk --release --split-per-abi
+          --dart-define=REPO=${{ github.repository }}
+          --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
-      - name: Show signature fingerprint
+      - name: Verify signature (Owner must be your name, not Android Debug)
         run: |
-          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -n 1)
-          "$AS" verify --print-certs build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | grep -i "SHA-256" || true
+          ls -l build/app/outputs/flutter-apk/
+          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: mimi-apk
           path: build/app/outputs/flutter-apk/*-release.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: MIMI build ${{ github.run_number }}
+          make_latest: true
+          files: build/app/outputs/flutter-apk/*-release.apk
