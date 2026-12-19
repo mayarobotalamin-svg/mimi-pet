@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'dart:ffi' show Abi;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -20,34 +18,20 @@ class UpdateInfo {
 class Updater {
   static bool _autoDone = false;
 
-  static String _assetName() {
-    final a = Abi.current();
-    if (a == Abi.androidArm) return 'app-armeabi-v7a-release.apk';
-    if (a == Abi.androidX64) return 'app-x86_64-release.apk';
-    return 'app-arm64-v8a-release.apk';
-  }
-
   // নতুন ভার্সন থাকলে তথ্য দেয়, না থাকলে null, সমস্যা হলে লেখাসহ throw
   static Future<UpdateInfo?> check() async {
     if (_repo.isEmpty) throw 'This build has no repository info.';
+    final base = 'https://github.com/$_repo/releases/latest/download';
     final r = await http
-        .get(Uri.parse('https://api.github.com/repos/$_repo/releases/latest'),
-            headers: {'Accept': 'application/vnd.github+json'})
-        .timeout(const Duration(seconds: 15));
+        .get(Uri.parse('$base/version.txt'))
+        .timeout(const Duration(seconds: 20));
     if (r.statusCode == 404) {
-      throw 'No release found (is the repository public?)';
+      throw 'No version info found yet. Install the newest build by hand once.';
     }
     if (r.statusCode != 200) throw 'GitHub error ${r.statusCode}';
-    final d = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    final n = int.tryParse('${d['tag_name']}'.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+    final n = int.tryParse(r.body.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
     if (n <= currentBuild) return null;
-    final want = _assetName();
-    String? url;
-    for (final a in (d['assets'] as List? ?? [])) {
-      if ('${a['name']}' == want) url = '${a['browser_download_url']}';
-    }
-    if (url == null) throw 'APK "$want" not found in the release.';
-    return UpdateInfo(n, url);
+    return UpdateInfo(n, '$base/app-release.apk');
   }
 
   static Future<void> _open(UpdateInfo u) async {
