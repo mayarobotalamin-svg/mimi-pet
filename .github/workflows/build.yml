@@ -88,8 +88,45 @@ jobs:
           }
           EOF
 
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 secret is empty"; exit 1; }
+          echo "$KEYSTORE_BASE64" | grep -v -- '-----' | tr -d '\r\n ' | base64 -d > android/app/mimi-release.jks
+          ls -l android/app/mimi-release.jks
+          cat >> android/app/build.gradle.kts <<'EOF'
+
+          android {
+              signingConfigs {
+                  create("mimiRelease") {
+                      storeFile = file("mimi-release.jks")
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("mimiRelease")
+                  }
+              }
+          }
+          EOF
+
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi
+
+      - name: Show signature fingerprint
+        run: |
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -n 1)
+          "$AS" verify --print-certs build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | grep -i "SHA-256" || true
 
       - uses: actions/upload-artifact@v4
         with:
