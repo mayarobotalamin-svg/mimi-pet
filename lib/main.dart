@@ -210,6 +210,9 @@ class _HomePageState extends State<HomePage>
   Period? _lastPeriod;
   SharedPreferences? prefs;
   Timer? tick, tempTimer, pokeTimer;
+  // অ্যাডমিন প্যানেল থেকে সেট করা শুভেচ্ছার লেখা ও তারিখ (ফোনে জমা থাকে)
+  String nyCustom = '', bdCustom = '';
+  int nyMonth = 1, nyDay = 1, bdMonth = 5, bdDay = 31;
   late final AnimationController idle =
       AnimationController(vsync: this, duration: const Duration(seconds: 2))
         ..repeat();
@@ -218,21 +221,24 @@ class _HomePageState extends State<HomePage>
   late final AnimationController confetti =
       AnimationController(vsync: this, duration: const Duration(seconds: 5));
 
-  String t(String k) =>
-      strings[lang]![k]!.replaceAll('{y}', '${DateTime.now().year}');
+  String t(String k) {
+    if (k == 'ny' && nyCustom.isNotEmpty) return nyCustom;
+    if (k == 'bday' && bdCustom.isNotEmpty) return bdCustom;
+    return strings[lang]![k]!.replaceAll('{y}', '${DateTime.now().year}');
+  }
 
   Period get currentPeriod => forcePeriod ?? periodOf(DateTime.now().hour);
 
   bool get isBirthday {
     if (forceBirthday) return true;
     final n = DateTime.now();
-    return n.month == 5 && n.day == 31;
+    return n.month == bdMonth && n.day == bdDay;
   }
 
   bool get isNewYear {
     if (forceNewYear) return true;
     final n = DateTime.now();
-    return n.month == 1 && n.day == 1;
+    return n.month == nyMonth && n.day == nyDay;
   }
 
   @override
@@ -260,11 +266,57 @@ class _HomePageState extends State<HomePage>
     if (state != AppLifecycleState.resumed) _save();
   }
 
+  // "মাস/দিন" লেখা থেকে সংখ্যা; ভুল বা ফাঁকা হলে ডিফল্ট
+  List<int> _parseDate(String s, int dm, int dd) {
+    final m = RegExp(r'^(\d{1,2})/(\d{1,2})$').firstMatch(s.trim());
+    if (m == null) return [dm, dd];
+    final mo = int.parse(m.group(1)!), da = int.parse(m.group(2)!);
+    if (mo < 1 || mo > 12 || da < 1 || da > 31) return [dm, dd];
+    return [mo, da];
+  }
+
+  void _applyGreetings(SharedPreferences p) {
+    nyCustom = p.getString('g_nyText') ?? '';
+    bdCustom = p.getString('g_bdText') ?? '';
+    final a = _parseDate(p.getString('g_nyDate') ?? '', 1, 1);
+    final b = _parseDate(p.getString('g_bdDate') ?? '', 5, 31);
+    nyMonth = a[0];
+    nyDay = a[1];
+    bdMonth = b[0];
+    bdDay = b[1];
+  }
+
+  // লগইন থাকলে অ্যাডমিনের সর্বশেষ শুভেচ্ছা ফোনে জমিয়ে রাখা
+  Future<void> _syncGreetings() async {
+    final p = prefs ?? await SharedPreferences.getInstance();
+    prefs = p;
+    if (!loggedIn) return;
+    try {
+      final s = await FirebaseFirestore.instance.collection('config').doc('mimi').get();
+      final d = s.data() ?? {};
+      await p.setString('g_nyText', '${d['nyText'] ?? ''}');
+      await p.setString('g_nyDate', '${d['nyDate'] ?? ''}');
+      await p.setString('g_bdText', '${d['bdayText'] ?? ''}');
+      await p.setString('g_bdDate', '${d['bdayDate'] ?? ''}');
+      if (!mounted) return;
+      setState(() {
+        _applyGreetings(p);
+        if (isBirthday) {
+          msgKey = 'bday';
+        } else if (isNewYear) {
+          msgKey = 'ny';
+        }
+      });
+      _syncDay();
+    } catch (_) {}
+  }
+
   Future<void> _load() async {
     final p = await SharedPreferences.getInstance();
     prefs = p;
     if (!mounted) return;
     setState(() {
+      _applyGreetings(p);
       fullness = p.getDouble('fullness') ?? 70;
       energy = p.getDouble('energy') ?? 80;
       joy = p.getDouble('joy') ?? 70;
@@ -293,6 +345,7 @@ class _HomePageState extends State<HomePage>
     if (loggedIn) {
       _bdayLink();
       _nyLink();
+      _syncGreetings();
     }
     if (isBirthday) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _bdayShow());
@@ -346,7 +399,7 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  // auto = অ্যাপ খুললে নিজে থেকে (দিনে একবার), নইলে বাটন চাপলে
+  // auto = অ্যাপ খুললে নিজে থেকে (বছরে একবার), নইলে বাটন চাপলে
   Future<void> _nyShow({bool auto = false}) async {
     final p = prefs ?? await SharedPreferences.getInstance();
     prefs = p;
@@ -616,6 +669,7 @@ class _HomePageState extends State<HomePage>
       if (ok != true) return;
       _bdayLink();
       _nyLink();
+      _syncGreetings();
     }
     if (!mounted) return;
     if (which == 'voice') {
