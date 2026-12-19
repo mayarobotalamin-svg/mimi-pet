@@ -119,20 +119,21 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build signed APK (32-bit, runs on both phones)
+      - name: Build signed APKs (arm64, arm32, x86_64)
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: >
-          flutter build apk --release --target-platform android-arm
+          flutter build apk --release --split-per-abi
+          --build-number=${{ github.run_number }}
           --dart-define=REPO=${{ github.repository }}
           --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
       - name: Verify signature (Owner must be your name, not Android Debug)
         run: |
           ls -l build/app/outputs/flutter-apk/
-          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk
+          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
       - name: Write version file
         run: echo "${{ github.run_number }}" > build/app/outputs/flutter-apk/version.txt
@@ -144,5 +145,7 @@ jobs:
           name: MIMI build ${{ github.run_number }}
           make_latest: true
           files: |
-            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            build/app/outputs/flutter-apk/app-x86_64-release.apk
             build/app/outputs/flutter-apk/version.txt
