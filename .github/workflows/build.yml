@@ -134,10 +134,15 @@ jobs:
           ls -l build/app/outputs/flutter-apk/
           keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk
 
+      - name: Write version file
+        run: echo "${{ github.run_number }}" > build/app/outputs/flutter-apk/version.txt
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: MIMI build ${{ github.run_number }}
           make_latest: true
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/version.txt
