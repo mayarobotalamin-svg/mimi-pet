@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -18,6 +19,14 @@ class UpdateInfo {
 class Updater {
   static bool _autoDone = false;
 
+  // ফোনের ধরন অনুযায়ী APK-র নাম
+  static String _apkName() {
+    final a = Abi.current();
+    if (a == Abi.androidArm) return 'app-armeabi-v7a-release.apk';
+    if (a == Abi.androidX64) return 'app-x86_64-release.apk';
+    return 'app-arm64-v8a-release.apk';
+  }
+
   // নতুন ভার্সন থাকলে তথ্য দেয়, না থাকলে null, সমস্যা হলে লেখাসহ throw
   static Future<UpdateInfo?> check() async {
     if (_repo.isEmpty) throw 'This build has no repository info.';
@@ -26,12 +35,12 @@ class Updater {
         .get(Uri.parse('$base/version.txt'))
         .timeout(const Duration(seconds: 20));
     if (r.statusCode == 404) {
-      throw 'No version info found yet. Install the newest build by hand once.';
+      throw 'No version info found yet. Wait for the build to finish, or install the newest build by hand once.';
     }
     if (r.statusCode != 200) throw 'GitHub error ${r.statusCode}';
     final n = int.tryParse(r.body.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
     if (n <= currentBuild) return null;
-    return UpdateInfo(n, '$base/app-release.apk');
+    return UpdateInfo(n, '$base/${_apkName()}');
   }
 
   static Future<void> _open(UpdateInfo u) async {
