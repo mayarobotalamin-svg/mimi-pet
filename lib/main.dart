@@ -19,10 +19,11 @@ import 'song_player.dart';
 import 'change_password.dart';
 import 'privacy_lock.dart';
 import 'push_service.dart';
+import 'updater.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
-bool forceNewYear = true; // true করলে নববর্ষের দৃশ্য দেখা যাবে
+bool forceNewYear = false; // true করলে নববর্ষের দৃশ্য দেখা যাবে
 Period? forcePeriod = null; // যেমন: Period.night
 
 Future<void> main() async {
@@ -298,6 +299,10 @@ class _HomePageState extends State<HomePage>
     } else if (isNewYear) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _nyShow(auto: true));
     }
+    // কিছুক্ষণ পর নতুন আপডেট আছে কিনা চুপচাপ দেখা
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) Updater.auto(lang);
+    });
   }
 
   // ---------- বিশেষ দিনের গান (অ্যাডমিন প্যানেলের তালিকা থেকে) ----------
@@ -506,6 +511,7 @@ class _HomePageState extends State<HomePage>
   void openSettings() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: SingleChildScrollView(
@@ -539,8 +545,20 @@ class _HomePageState extends State<HomePage>
                       ],
                     ),
                   ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.system_update, color: Color(0xFFD9446F)),
+                    title: Text(tx(lang, 'Check for update', 'আপডেট দেখুন',
+                        'Tingnan ang update')),
+                    subtitle: Text(tx(lang, 'Version $currentBuild', 'ভার্সন $currentBuild',
+                        'Bersyon $currentBuild')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      Updater.manual(context, lang);
+                    },
+                  ),
                   if (loggedIn) ...[
-                    const Divider(),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.lock_reset, color: Color(0xFFD9446F)),
