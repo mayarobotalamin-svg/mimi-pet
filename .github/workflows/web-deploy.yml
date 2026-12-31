@@ -16,15 +16,12 @@ jobs:
         with:
           channel: stable
 
-            - run: flutter config --enable-web
+      - run: flutter config --enable-web
       - run: flutter create --platforms=web --project-name mimi_pet --org com.mimi .
       - run: flutter pub get
 
       - name: Build Flutter Web
-        run: >
-          flutter build web --release
-          --dart-define=REPO=${{ github.repository }}
-          --dart-define=BUILD_NUMBER=${{ github.run_number }}
+        run: flutter build web --release --dart-define=REPO=${{ github.repository }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
