@@ -1,10 +1,10 @@
-import 'dart:ffi' show Abi;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'notify.dart';
+import 'updater_io.dart' if (dart.library.html) 'updater_web.dart' as platform;
 
 // বিল্ডের সময় GitHub Actions এই দুটো মান বসিয়ে দেয়
 const _repo = String.fromEnvironment('REPO', defaultValue: '');
@@ -19,14 +19,6 @@ class UpdateInfo {
 class Updater {
   static bool _autoDone = false;
 
-  // ফোনের ধরন অনুযায়ী APK-র নাম
-  static String _apkName() {
-    final a = Abi.current();
-    if (a == Abi.androidArm) return 'app-armeabi-v7a-release.apk';
-    if (a == Abi.androidX64) return 'app-x86_64-release.apk';
-    return 'app-arm64-v8a-release.apk';
-  }
-
   // নতুন ভার্সন থাকলে তথ্য দেয়, না থাকলে null, সমস্যা হলে লেখাসহ throw
   static Future<UpdateInfo?> check() async {
     if (_repo.isEmpty) throw 'This build has no repository info.';
@@ -40,7 +32,7 @@ class Updater {
     if (r.statusCode != 200) throw 'GitHub error ${r.statusCode}';
     final n = int.tryParse(r.body.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
     if (n <= currentBuild) return null;
-    return UpdateInfo(n, '$base/${_apkName()}');
+    return UpdateInfo(n, '$base/${platform.apkNameFor()}');
   }
 
   static Future<void> _open(UpdateInfo u) async {
