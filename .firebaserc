@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "mimi-aa434"
+  },
+  "targets": {
+    "mimi-aa434": {
+      "hosting": {
+        "mimi-site": [
+          "mimi-and-fei"
+        ]
+      }
+    }
+  }
+}
