@@ -1,16 +1,14 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'call_service.dart';
-import 'celebration.dart';
+import 'checkers.dart';
 import 'chess.dart';
 import 'connect4.dart';
 import 'dots.dart';
 import 'firebase_config.dart';
-import 'game_seed.dart';
 import 'hide_seek.dart';
 import 'ludo.dart';
 import 'main.dart';
@@ -26,12 +24,14 @@ DocumentReference<Map<String, dynamic>> get gameRef =>
 
 String nameOfRole(String role) => role == 'admin' ? 'Al-Amin' : 'Fei';
 
-const gameTypes = ['chess', 'xox', 'c4', 'ludo', 'dots', 'mem', 'num', 'word', 'hide'];
+const gameTypes = ['chess', 'checkers', 'xox', 'c4', 'ludo', 'dots', 'mem', 'num', 'word', 'hide'];
 
 String gameName(String type, Lang l) {
   switch (type) {
     case 'chess':
       return tx(l, 'Chess', 'দাবা', 'Chess');
+    case 'checkers':
+      return tx(l, 'Checkers', 'চেকার্স', 'Checkers');
     case 'xox':
       return 'XOX';
     case 'c4':
@@ -55,6 +55,8 @@ String gameEmoji(String type) {
   switch (type) {
     case 'chess':
       return '♟';
+    case 'checkers':
+      return '⚪⚫';
     case 'xox':
       return '❌⭕';
     case 'c4':
@@ -83,6 +85,8 @@ bool presenceOnline(Map<String, dynamic>? d) {
 // 'first' / 'second' / 'draw' / null
 String? gameResult(String type, List<String> moves) {
   switch (type) {
+    case 'checkers':
+      return ckResult(moves);
     case 'xox':
       return xoxResult(moves);
     case 'c4':
@@ -104,7 +108,6 @@ String? gameResult(String type, List<String> moves) {
   }
 }
 
-// এখন কার পালা: 0 = প্রথম খেলোয়াড়, 1 = দ্বিতীয়, -1 = খেলা শেষ
 int turnOf(String type, List<String> moves) {
   if (gameResult(type, moves) != null) return -1;
   if (type == 'ludo') return ludoTurn(moves);
@@ -116,6 +119,8 @@ int turnOf(String type, List<String> moves) {
 
 String? botMoveFor(String type, List<String> moves) {
   switch (type) {
+    case 'checkers':
+      return ckBotMove(moves);
     case 'xox':
       return xoxBotMove(moves);
     case 'c4':
@@ -147,7 +152,6 @@ Future<Lang> savedLang() async {
   }
 }
 
-// (আর ব্যবহার হয় না, কিন্তু রেখে দেওয়া হলো যাতে কিছু না ভাঙে)
 bool isGameIntent(String text) {
   final t = text.toLowerCase();
   const gameWords = ['game', 'গেম', 'laro', 'xox', 'chess', 'চেস', 'দাবা', 'tic tac', 'tictac'];
@@ -364,7 +368,6 @@ class _GameHubPageState extends State<GameHubPage> {
       'status': 'invite',
       'moves': <String>[],
       'first': 'host',
-      'seed': Random().nextInt(1 << 30),
       'ts': FieldValue.serverTimestamp(),
     }).catchError((_) {});
     Navigator.push(
@@ -486,7 +489,6 @@ class _GameRoomState extends State<GameRoom> {
         });
       }
     } else {
-      gameSeed = Random().nextInt(1 << 30);
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybeBot());
     }
   }
@@ -521,7 +523,6 @@ class _GameRoomState extends State<GameRoom> {
     }
     final mv = ((d['moves'] as List?) ?? []).map((e) => '$e').toList();
     setState(() {
-      gameSeed = (d['seed'] as num?)?.toInt() ?? 0;
       status = st;
       first = '${d['first'] ?? 'host'}';
       final grew = mv.length > _lastCount;
@@ -593,13 +594,11 @@ class _GameRoomState extends State<GameRoom> {
   Future<void> _again() async {
     soundedResult = false;
     celebrate = false;
-    final newSeed = Random().nextInt(1 << 30);
     if (widget.online) {
       try {
         await gameRef.update({
           'moves': <String>[],
           'first': first == 'host' ? 'guest' : 'host',
-          'seed': newSeed,
           'status': 'playing',
         });
       } catch (e) {
@@ -608,7 +607,6 @@ class _GameRoomState extends State<GameRoom> {
     } else {
       botTimer?.cancel();
       setState(() {
-        gameSeed = newSeed;
         moves = [];
         botFirstMe = !botFirstMe;
         thinking = false;
@@ -650,6 +648,8 @@ class _GameRoomState extends State<GameRoom> {
 
   Widget _boardView() {
     switch (type) {
+      case 'checkers':
+        return CheckersView(moves: moves, iAmFirst: iAmFirst, enabled: myTurn, onMove: _move);
       case 'xox':
         return XoxView(moves: moves, enabled: myTurn, onMove: _move);
       case 'c4':
@@ -676,6 +676,7 @@ class _GameRoomState extends State<GameRoom> {
       case 'xox':
         return iAmFirst ? '❌' : '⭕';
       case 'c4':
+      case 'checkers':
         return iAmFirst ? '🔴' : '🟡';
       case 'hide':
         return iAmFirst
