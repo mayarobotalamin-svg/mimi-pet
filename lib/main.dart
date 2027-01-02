@@ -20,6 +20,7 @@ import 'change_password.dart';
 import 'privacy_lock.dart';
 import 'push_service.dart';
 import 'updater.dart';
+import 'pwa_install.dart';
 
 // ---- পরীক্ষার সুইচ (পরীক্ষা শেষে আগের অবস্থায় ফিরিয়ে দিন) ----
 bool forceBirthday = false; // true করলে জন্মদিনের দৃশ্য দেখা যাবে
@@ -609,6 +610,24 @@ class _HomePageState extends State<HomePage>
                     onTap: () {
                       Navigator.pop(ctx);
                       Updater.manual(context, lang);
+                    },
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.install_mobile, color: Color(0xFFD9446F)),
+                    title: Text(tx(lang, 'Install App', 'ইনস্টল করুন', 'I-install ang App')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      if (pwaInstallable) {
+                        pwaTriggerInstall();
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(tx(
+                                lang,
+                                'Already installed, or your browser does not support this yet.',
+                                'ইতিমধ্যে ইনস্টল করা আছে, বা আপনার ব্রাউজার এখনো এটা সাপোর্ট করে না।',
+                                'Naka-install na, o hindi pa ito suportado ng iyong browser.'))));
+                      }
                     },
                   ),
                   if (loggedIn) ...[
