@@ -18,6 +18,18 @@ jobs:
 
       - run: flutter config --enable-web
       - run: flutter create --platforms=web --project-name mimi_pet --org com.mimi .
+
+      - name: Customize web manifest (PWA name & colors)
+        run: |
+          sed -i 's/"name": "mimi_pet"/"name": "MIMI"/' web/manifest.json || true
+          sed -i 's/"short_name": "mimi_pet"/"short_name": "MIMI"/' web/manifest.json || true
+          sed -i 's/"theme_color": "#[0-9A-Fa-f]*"/"theme_color": "#FF6FA5"/' web/manifest.json || true
+          sed -i 's/"background_color": "#[0-9A-Fa-f]*"/"background_color": "#FFF0F6"/' web/manifest.json || true
+
+      - name: Add install-prompt script to index.html
+        run: |
+          sed -i 's|<body>|<body>\n  <script>\n    window.mimiDeferredPrompt = null;\n    window.addEventListener("beforeinstallprompt", function (e) {\n      e.preventDefault();\n      window.mimiDeferredPrompt = e;\n    });\n    window.mimiTriggerInstall = function () {\n      if (window.mimiDeferredPrompt) {\n        window.mimiDeferredPrompt.prompt();\n        window.mimiDeferredPrompt.userChoice.then(function () {\n          window.mimiDeferredPrompt = null;\n        });\n        return true;\n      }\n      return false;\n    };\n  </script>|' web/index.html
+
       - run: flutter pub get
 
       - name: Build Flutter Web
