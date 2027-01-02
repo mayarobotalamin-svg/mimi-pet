@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -10,10 +8,13 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'call_service.dart';
+import 'emoji_picker.dart';
 import 'firebase_config.dart';
 import 'main.dart';
 import 'media_widgets.dart';
 import 'notify.dart';
+import 'partner_config.dart';
+import 'rec_platform.dart';
 import 'rich_text.dart';
 import 'sfx.dart';
 import 'typing_dots.dart';
@@ -42,8 +43,7 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
   bool get admin => (user.email ?? '').toLowerCase() == adminEmail;
   String get me => admin ? 'admin' : 'fei';
   String get other => admin ? 'fei' : 'admin';
-  String get otherName => admin ? 'Fei 💖' : 'Al-Amin 💖';
-  // অনুবাদের ভাষা: Al-Amin বাংলা দেখে, Fei Filipino দেখে
+  String get otherName => admin ? '${Partner.name} 💖' : 'Al-Amin 💖';
   String get trLang => admin ? 'bn' : 'fil';
 
   bool fg = true;
@@ -60,9 +60,10 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
 
   bool recording = false;
   int recSecs = 0;
+  String? recPath;
   List<Doc> _all = [];
   final Map<String, Uint8List> _imgCache = {};
-  final Set<String> _trBusy = {}, _trFailed = {}, _deleting = {}, _autoDone = {};
+  final Set<String> _trBusy = {}, _trFailed = {}, _autoDone = {};
 
   @override
   void initState() {
@@ -188,7 +189,6 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
-  // ---------- অটো-রিপ্লাই (শুধু Fei-র ফোনে চলে) ----------
   Future<void> _checkAuto() async {
     if (admin || _all.isEmpty) return;
     final last = _all.first;
@@ -232,7 +232,6 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     } catch (_) {}
   }
 
-  // ---------- পাঠানো ----------
   Future<void> _post(Map<String, dynamic> extra) async {
     final rep = replyTo;
     if (mounted) setState(() => replyTo = null);
@@ -263,6 +262,19 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     await _post({'type': 'text', 'text': t});
   }
 
+  void _insertEmoji(String e) {
+    final text = ctrl.text;
+    final sel = ctrl.selection;
+    final pos = sel.isValid ? sel.start : text.length;
+    final nt = text.replaceRange(pos, sel.isValid ? sel.end : pos, e);
+    ctrl.value = TextEditingValue(
+      text: nt,
+      selection: TextSelection.collapsed(offset: pos + e.length),
+    );
+    setState(() {});
+    focus.requestFocus();
+  }
+
   Future<void> sendPhoto() async {
     try {
       final x = await ImagePicker()
@@ -279,7 +291,6 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     }
   }
 
-  // ---------- ভয়েস ----------
   Future<void> startRec() async {
     try {
       if (!await _rec.hasPermission()) {
@@ -287,12 +298,13 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
             'Kailangan ang pahintulot sa mikropono'));
         return;
       }
-      final path = '${Directory.systemTemp.path}/v${DateTime.now().millisecondsSinceEpoch}.m4a';
+      final path = await RecPlatform.tempPath();
       await _rec.start(
         const RecordConfig(
             encoder: AudioEncoder.aacLc, bitRate: 32000, sampleRate: 22050, numChannels: 1),
         path: path,
       );
+      recPath = path;
       recSecs = 0;
       recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         recSecs++;
@@ -315,26 +327,25 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     try {
       path = await _rec.stop();
     } catch (_) {}
+    path ??= recPath;
     if (mounted) setState(() => recording = false);
     if (path == null) return;
     try {
-      final f = File(path);
       if (send && secs >= 1) {
-        final bytes = await f.readAsBytes();
-        if (bytes.length > maxMediaBytes) {
+        final bytes = await RecPlatform.readBytes(path);
+        if (bytes.lengthInBytes > maxMediaBytes) {
           _snack(tx(l, 'Voice message is too long', 'ভয়েস মেসেজ অনেক বড়',
               'Masyadong mahaba ang voice message'));
         } else {
           await _post({'type': 'audio', 'text': '', 'aud': base64Encode(bytes), 'dur': secs});
         }
       }
-      await f.delete();
+      await RecPlatform.cleanup(path);
     } catch (e) {
       _snack('$e');
     }
   }
 
-  // ---------- অনুবাদ ----------
   void _ensureTr(List<Doc> docs) {
     final tgt = trLang;
     for (final d in docs) {
@@ -370,7 +381,6 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     _trBusy.remove(key);
   }
 
-  // ---------- মেসেজ অ্যাকশন ----------
   String _label(Map<String, dynamic> d) {
     final type = d['type'] ?? 'text';
     if (type == 'image') return '📷 ${tx(l, 'Photo', 'ছবি', 'Larawan')}';
@@ -505,7 +515,6 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     );
   }
 
-  // ---------- স্ট্যাটাস ----------
   String fmtTime(DateTime t) {
     final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
     final m = t.minute.toString().padLeft(2, '0');
@@ -560,7 +569,6 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     return const Icon(Icons.done, size: 16, color: Colors.black45);
   }
 
-  // ---------- বাবল ----------
   Widget replyPreview(Map rep) {
     final byMe = rep['from'] == me;
     final who = byMe ? tx(l, 'You', 'আপনি', 'Ikaw') : otherName;
@@ -760,11 +768,14 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
     }
     final hasText = ctrl.text.trim().isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 12, 12),
+      padding: const EdgeInsets.fromLTRB(2, 4, 12, 12),
       child: Row(children: [
         IconButton(
             onPressed: sendPhoto,
             icon: const Icon(Icons.photo_outlined, color: Color(0xFFD9446F))),
+        IconButton(
+            onPressed: () => showRomanticEmojiPicker(context, _insertEmoji),
+            icon: const Text('❤️', style: TextStyle(fontSize: 20))),
         Expanded(
           child: TextField(
             controller: ctrl,
@@ -828,10 +839,10 @@ class _HumanChatPageState extends State<HumanChatPage> with WidgetsBindingObserv
                 for (final x in snap.data!.docs) {
                   final dd = x.data();
                   final ts = (dd['ts'] as Timestamp?)?.toDate();
-                  if (ts != null && now.difference(ts) > const Duration(hours: 24)) {
-                    if (_deleting.add(x.id)) {
-                      x.reference.delete().catchError((_) {});
-                    }
+                  // ক্লাউড (Firestore TTL) নিজে ২৪ ঘণ্টা পর সার্ভারের সময় দিয়ে মুছে ফেলে;
+                  // এখানে আমরা শুধু লুকাই (৩০ ঘণ্টা বাফারসহ), কখনো নিজে থেকে মুছি না,
+                  // যাতে কোনো ডিভাইসের ভুল ঘড়ি সত্যিকারের মেসেজ হারিয়ে না ফেলে।
+                  if (ts != null && now.difference(ts) > const Duration(hours: 30)) {
                     continue;
                   }
                   final del = dd['deletedFor'] as List?;
