@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:gal/gal.dart';
+import 'save.dart';
 
 void showPhoto(BuildContext context, Uint8List bytes) {
   Navigator.push(
@@ -18,13 +18,11 @@ class _PhotoViewer extends StatelessWidget {
 
   Future<void> _save(BuildContext context) async {
     final m = ScaffoldMessenger.of(context);
-    try {
-      if (!await Gal.hasAccess()) await Gal.requestAccess();
-      await Gal.putImageBytes(bytes);
-      m.showSnackBar(const SnackBar(
-          content: Text('Saved to gallery ✅ / গ্যালারিতে সেভ হয়েছে')));
-    } catch (e) {
-      m.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+    final err = await saveImageBytes(bytes);
+    if (err == null) {
+      m.showSnackBar(SnackBar(content: Text(saveSuccessMsg)));
+    } else {
+      m.showSnackBar(SnackBar(content: Text('Could not save: $err')));
     }
   }
 
